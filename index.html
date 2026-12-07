@@ -1,12 +1,14 @@
 <!DOCTYPE html>
-<!-- スマレコ (SmartRecord) 起動ローダー v1.3
-     v1.3（2026-09-25・v88.3）: ポータル等の「ご利用ガイド」からの ?guide=1 を本体へ引き継ぐ（LINE から外へ切り替えるときも）。
+<!-- スマレコ (SmartRecord) 起動ローダー v1.4
+     v1.4（2026-12-04・v88.16）: 本体へ切り替わるのに 0.3 秒より長くかかったときだけ、待ちのハチ（共通の部品 _共通\ミツバチ 0.3.2）を出す。
+       切り替えは前と同じくすぐ（部品の読み込みを待たない＝切り替えの台本を部品より前に置く）。部品が読めない端末は前と同じ回る印。
+     v1.3（2026-09-25・v88.3）: ポータル等の「利用ガイド」からの ?guide=1 を本体へ引き継ぐ（LINE から外へ切り替えるときも）。
      v1.2（2026-09-17・v83.0）: Google から戻ったアドレスの # 以降（ログインの結果）を本体へ引き継ぐ。
      v1.1（2026-09-17・v82.1）: LINE の中で開いたら、1回だけ外のブラウザへ切り替える（openExternalBrowser=1）。
        Google のログインは LINE の中の画面では使えないため。JavaScript が動かない表示でも本体へのリンクを出す。
      目的: 端末に古い版が残り続ける問題を構造的に解消する。
        本体は app.html に置き、このローダーが毎回タイムスタンプ付きで読み込む。
-       ローダー自身は数百バイトで、キャッシュ禁止のヘッダを持つ。
+       ローダー自身は小さく、キャッシュ禁止のヘッダを持つ。
      配置: release リポの index.html としてデプロイする（本体は app.html） -->
 <html lang="ja">
 
@@ -19,54 +21,35 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Smart Record</title>
-  <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #ffffff;
-      color: #475569;
-      margin: 0;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 1rem;
-    }
-    .spinner {
-      width: 40px;
-      height: 40px;
-      border: 4px solid #d1fae5;
-      border-top-color: #15803d;
-      border-radius: 50%;
-      animation: spin 0.9s linear infinite;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    .msg { font-size: 13px; }
-    .fallback { font-size: 12px; color: #64748b; }
-    .fallback a { color: #15803d; font-weight: 700; }
-  </style>
-</head>
-
-<body>
-  <div class="spinner"></div>
-  <div class="msg">Smart Record を読み込んでいます…</div>
-  <div class="fallback" id="fallback" style="display:none">
-    自動で切り替わらない場合は <a id="manual-link" href="app.html">こちらをタップ</a> してください。
-  </div>
-  <noscript>
-    <div class="fallback" style="display:block">この表示では Smart Record を開けません。Chrome や Safari などのブラウザで開いてください。</div>
-  </noscript>
   <script>
     // 本体は app.html。毎回タイムスタンプを付けることで、端末に古い版が残っていても
-    // 必ず最新が読み込まれる（このローダー自体はキャッシュ禁止・数百バイト）。
+    // 必ず最新が読み込まれる（このローダー自体はキャッシュ禁止）。
+    // v1.4: この台本は部品（ハチ）の読み込みより前に置く＝切り替えは部品を待たない
     (function () {
       // v1.2: Google から戻ったときの # 以降（ログインの結果）は、自動の切り替えでだけ本体へ引き継ぐ。
       //   画面に出す逃げ道のリンクには載せない（長押しでコピー・共有されるとトークンが外へ出るため）
-      // v1.3: ?guide=1（ご利用ガイドを開く）は本体へ引き継ぐ
+      // v1.3: ?guide=1（利用ガイドを開く）は本体へ引き継ぐ
       var guide = /[?&]guide=1(&|$)/.test(location.search) ? '&guide=1' : '';
       var url = 'app.html?v=' + Date.now() + guide;
-      var link = document.getElementById('manual-link');
-      if (link) link.href = url;
+      var shown = false, bee = null;
+      // 待ちの印: 0.3 秒より長くかかったときだけ出す。部品が読めていればハチ（8 秒で字が替わる）、無ければ前と同じ回る印
+      function paint() {
+        if (!shown || bee) return;
+        var host = document.getElementById('wait');
+        if (!host) return;
+        var MB = window.Mitsubachi;
+        if (MB) {
+          host.textContent = '';
+          bee = MB.wait(host, { text: 'Smart Record を読み込んでいます…', delay: 0, slowText: '時間がかかっています（通信を確かめています）…' });
+        }
+        host.style.visibility = 'visible';
+      }
+      setTimeout(function () { shown = true; paint(); }, 300);
+      document.addEventListener('DOMContentLoaded', function () {
+        var link = document.getElementById('manual-link');
+        if (link) link.href = url;
+        paint();
+      });
       // 逃げ道のリンクは、どの分かれ道より先に用意する（切り替えが止められても白いままにしない）
       setTimeout(function () {
         var fb = document.getElementById('fallback');
@@ -85,6 +68,57 @@
       location.replace(url + (location.hash || ''));
     })();
   </script>
+  <!-- v1.4: favicon は無し（/favicon.ico の 404 を出さない） -->
+  <link rel="icon" href="data:,">
+  <!-- v1.4: 待ちのハチ（共通の部品 _共通\ミツバチ の写し・make_copies.py が入れる・手で直さない） -->
+  <link rel="stylesheet" href="mitsubachi.css?v=0.3.2">
+  <script src="mitsubachi.js?v=0.3.2" defer></script>
+  <style>
+    :root {
+      --mb-surface: #ffffff; --mb-ink: #1e293b; --mb-muted: #475569; --mb-line: #cbd5e1;
+      --mb-btn-bg: #15803d; --mb-btn-ink: #ffffff; --mb-btn-edge: #14532d;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #ffffff;
+      color: #475569;
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+    }
+    #wait { display: flex; flex-direction: column; align-items: center; gap: 1rem; width: 100%; visibility: hidden; }
+    #wait .mb-wait { max-width: min(560px, calc(100vw - 32px)); border: 1px solid #cbd5e1; border-radius: 14px; background: #fff; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12); }
+    .spinner {
+      width: 40px;
+      height: 40px;
+      border: 4px solid #d1fae5;
+      border-top-color: #15803d;
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+    .msg { font-size: 13px; }
+    .fallback { font-size: 12px; color: #64748b; padding: 0 16px; text-align: center; }
+    .fallback a { color: #15803d; font-weight: 700; }
+  </style>
+</head>
+
+<body>
+  <div id="wait" role="status">
+    <div class="spinner" aria-hidden="true"></div>
+    <div class="msg">Smart Record を読み込んでいます…</div>
+  </div>
+  <div class="fallback" id="fallback" style="display:none">
+    自動で切り替わらない場合は <a id="manual-link" href="app.html">こちらをタップ</a> してください。
+  </div>
+  <noscript>
+    <div class="fallback" style="display:block">この表示では Smart Record を開けません。Chrome や Safari などのブラウザで開いてください。</div>
+  </noscript>
 </body>
 
 </html>

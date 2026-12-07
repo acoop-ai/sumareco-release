@@ -1,6 +1,9 @@
 
 <!DOCTYPE html>
 <!-- スマレコ (SmartRecord) PWA Frontend v77.2
+     v88.16: 待ちのハチ（共通の部品 _共通\ミツバチ 0.3.2 の写し）。0.3 秒を超えた待ちだけ字の横にハチ・8 秒で「時間がかかっています」・
+             読むだけの操作は 30 秒で待つのをやめて困り顔と「もう一度」・空はカード・右上のメニューと利用ガイドの下に選ぶ所と見本。
+             画面の上の帯に「← ひとつ前に戻る」「↑ TOP」。画面だけの公開（窓口は v88.10 のまま）
      v88.2: 店内の1日の切り替え時刻を店舗ごとに（既定15時）。店長は店内画面の資料カードから12〜18時で変える
      v88.1: 15時以降は「まとめる」を薄くして押せないように・今日の資料を出す。ミーティングは「編集」で書き足す案内
      v88.0: ログインは最初の1回だけ（アプリの7日の札）。1時間ごとの更新・無音ログイン・サインアウトでの許可の取り消しを撤去。
@@ -102,7 +105,7 @@
           history.replaceState(null, '', location.pathname + location.search);
         }
       } catch (e) {}
-      // v88.3: ポータル等の「ご利用ガイド」から来た印（?guide=1）。ログインのあとにガイドを開く。
+      // v88.3: ポータル等の「利用ガイド」から来た印（?guide=1）。ログインのあとにガイドを開く。
       //   スマホのログインは同じタブで Google へ移って戻る（戻り先に ?guide=1 は付かない）ので、このタブの中にだけ覚えておく
       try {
         if (/[?&]guide=1(&|$)/.test(location.search)) {
@@ -114,12 +117,17 @@
       } catch (e) {}
     })();
   </script>
+  <!-- v88.16: 画面の小さな印（favicon）は無し＝ブラウザが /favicon.ico を取りに行って 404 のエラーを出さないように、空の印を置く -->
+  <link rel="icon" href="data:,">
 
   <!-- Libraries（v88.12: 外の CDN から読まず、app.html と同じ場所の vendor/ に置いた写しを読む。版は写しで固定＝Tailwind 3.4.17・Leaflet 1.9.4・Material Icons v145） -->
   <script src="vendor/tailwindcss-3.4.17/tailwind.js"></script>
   <link href="vendor/material-icons/material-icons.css" rel="stylesheet">
   <link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css" />
   <script src="vendor/leaflet-1.9.4/leaflet.js"></script>
+  <!-- v88.16: 待ちのハチ（共通の部品 _共通\ミツバチ の写し・make_copies.py が入れる・手で直さない） -->
+  <link rel="stylesheet" href="mitsubachi.css?v=0.3.2">
+  <script src="mitsubachi.js?v=0.3.2" defer></script>
   <!-- Google Sign-In -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 
@@ -328,8 +336,114 @@
       font-size: 0.8rem;
     }
 
+    /* v88.16: 長い待ちの幕（ハチ）。押した直後は透明（押せなくするだけ）。0.3 秒を超えたら薄く敷いて、字の横に 8 の字に飛ぶハチのカード。
+       8 秒で字の下に「時間がかかっています」。読むだけの操作は 30 秒で通信を打ち切って、同じ幕に困り顔・理由・「もう一度」。
+       前の版の暗い幕とぼかし（backdrop-blur）は外した（ハチが動く間に毎コマ下の画面を描き直すため）。部品が読めない端末は、前と同じ回る印と字 */
+    :root {
+      --mb-surface: #ffffff; --mb-ink: #1e293b; --mb-muted: #475569; --mb-line: #cbd5e1;
+      --mb-btn-bg: #15803d; --mb-btn-ink: #ffffff; --mb-btn-edge: #14532d;
+    }
     #loading-overlay {
-      display: none;
+      position: fixed; inset: 0; z-index: 9999;
+      display: none; align-items: center; justify-content: center;
+      padding: 12px; background: transparent;
+    }
+    #loading-overlay.is-shown { background: rgba(255, 255, 255, 0.72); }
+    #loading-overlay.is-error { background: rgba(226, 232, 240, 0.85); }
+    .loading-card {
+      background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18); max-width: min(560px, 100%);
+    }
+    #loading-overlay:not(.is-shown) .loading-card { visibility: hidden; }
+    #loading-overlay.is-plain .loading-card { display: flex; align-items: center; gap: 14px; padding: 14px 20px; color: #334155; font-size: 14px; }
+    .sm-spin { flex: none; width: 28px; height: 28px; border: 4px solid #d1fae5; border-top-color: #15803d; border-radius: 50%; animation: sm-spin 0.9s linear infinite; }
+    @keyframes sm-spin { to { transform: rotate(360deg); } }
+    .sm-plain-err { display: grid; gap: 8px; justify-items: start; padding: 14px 20px; color: #334155; font-size: 14px; }
+    .sm-plain-err p { margin: 0; color: #475569; }
+    .sm-plain-err button { padding: 8px 14px; border-radius: 8px; font-weight: 700; background: #15803d; color: #fff; }
+    .sm-plain-err button + button { background: #e2e8f0; color: #334155; margin-left: 8px; }
+    .sm-wait-plain { padding: 32px 16px; text-align: center; color: #64748b; font-size: 14px; }
+    /* 一覧・資料の本文の待ち（host の真ん中）。本文がまだ空なので、置き場の高さを決める */
+    [aria-busy="true"] { --mb-place-min: min(50vh, 360px); }
+    /* 空のカード（止まったハチ・ひとこと・次の一手） */
+    .sm-empty { padding: 12px 4px; }
+    .sm-empty .mb-empty { margin: 0 auto; max-width: 520px; background: #fff; border: 1px dashed #cbd5e1; border-radius: 12px; }
+    /* 右上のメニューの「待つ間のハチの絵」・利用ガイドのいちばん下の節 */
+    .bee-pick .mb-pick { flex-wrap: nowrap; white-space: nowrap; }
+    #menu-bee .mb-pick { flex-wrap: wrap; white-space: normal; gap: 6px; }   /* メニューは幅 256px＝2つの釦を折り返せるように */
+    #menu-bee .mb-pick-label { display: none; }                              /* 上に「待つ間のハチの絵」があるので「ハチ：」は出さない */
+    .bee-pick .mb-pick-note { margin: 6px 0 0; font-size: 11px; color: #475569; }
+    .bee-demo-open { display: block; width: 100%; margin-top: 8px; padding: 8px 0 2px; border-top: 1px dashed #cbd5e1; text-align: left; color: #1e293b; }
+    .bee-demo-open:hover { background: #f0fdf4; }
+    .bee-demo-open strong { display: block; font-size: 13px; }
+    .bee-demo-open small { display: block; color: #475569; font-size: 11px; line-height: 1.45; }
+    .bee-pick-title { margin: 0 0 6px; font-weight: 700; font-size: 12px; color: #334155; }
+    .bee-guide-pick { margin: 12px 0; padding: 10px 12px; border: 1px dashed #cbd5e1; border-radius: 10px; background: #fff; }
+    .bee-guide-demo { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 14px; border-radius: 8px; background: #15803d; color: #fff; font-weight: 700; }
+    .bee-guide-demo:hover { background: #166534; }
+    .bee-note { font-size: 13px; color: #475569; }
+    #instore-history[aria-busy="true"] { --mb-place-min: 160px; }
+    /* 画面の上の帯の「← ひとつ前に戻る」「↑ TOP」（帯と一緒にいつも同じ所） */
+    .sm-nav { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-right: 8px; }
+    .sm-nav-btn { display: inline-flex; align-items: center; min-height: 36px; padding: 4px 10px; border-radius: 8px; border: 1px solid currentColor; font-size: 12px; font-weight: 700; white-space: nowrap; line-height: 1.2; }
+    .sm-nav-btn:hover { background: rgba(148, 163, 184, 0.18); }
+    .sm-nav-back > span:first-child { margin-right: 3px; }
+    .sm-nav-btn:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+    @media (max-width: 400px) { .sm-nav-btn { padding: 4px 7px; } .sm-nav-back-long { display: none; } }
+    @media print { .sm-nav, .bee-demo-bar, .bee-demo-list, .bee-demo-cap, .bee-demo-stage, .bee-demo-shield, .sm-toast, #loading-overlay { display: none !important; } }
+    /* 小さなお知らせ（下の真ん中・3 秒で消える）。いまはハチの見本を終えたときだけ */
+    .sm-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 10003; max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 10px; background: #1e293b; color: #fff; font-size: 13px; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.25); }
+
+    /* ハチの見本（bee-demo.js・テンチャク【畜産】0.2.12 と同じ形）: 上に見本の帯・左に場面の一覧・場面の上に進める釦と説明。
+       本物の幕は場面の置き場の中に（--bd-top・--bd-left は bee-demo.js が決める）。見本の間、元の画面は見えない形（押せない・形は残す）＝戻ると元のまま */
+    body.bee-demo-on > :not(#loading-overlay):not(.bee-demo-bar):not(.bee-demo-list):not(.bee-demo-cap):not(.bee-demo-stage):not(.bee-demo-shield):not(.sm-toast):not(script) { visibility: hidden; }
+    body.bee-demo-on #loading-overlay { top: var(--bd-top, 0px); left: var(--bd-left, 0px); right: 0; bottom: 0; z-index: 9996; background-color: #f0fdf4; }
+    body.bee-demo-on #loading-overlay.is-error { background-color: #e2e8f0; }
+    .bee-demo-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 10002; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-height: 52px; padding: 6px 16px; background: #14532d; color: #fff; }
+    .bee-demo-bar .sm-nav { margin-right: 0; }
+    .bee-demo-bar .bd-badge { padding: 1px 8px; border-radius: 6px; background: #f0b531; color: #3b2a1a; font-size: 13.5px; font-weight: 800; white-space: nowrap; }
+    .bee-demo-bar .bd-lead { min-width: 0; font-size: 14px; }
+    .bee-demo-bar .bd-keys { margin-left: auto; font-size: 13px; opacity: 0.9; white-space: nowrap; }
+    .bee-demo-list { position: fixed; left: 0; bottom: 0; z-index: 10001; width: 250px; overflow: auto; overscroll-behavior: contain; padding: 8px 8px 16px; border-right: 1px solid #e8d49a; background: #fffdf5; }
+    .bee-demo-list .bdl-title { margin: 2px 6px 4px; color: #3b2a1a; font-size: 15px; font-weight: 800; }
+    .bee-demo-list .bdl-head { margin: 8px 6px 2px; color: #6b4e16; font-size: 13px; font-weight: 700; }
+    .bee-demo-list .bdl-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; margin-bottom: 2px; padding: 4px 8px; border-left: 4px solid transparent; border-radius: 6px; color: #1e293b; font-size: 14.5px; text-align: left; }
+    .bee-demo-list .bdl-item:hover { background: #fff1c9; }
+    .bee-demo-list .bdl-item[aria-current="step"] { border-left-color: #c98a06; background: #ffe8a3; font-weight: 700; }
+    .bee-demo-list .bdl-n { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border: 1px solid #c98a06; border-radius: 50%; background: #fff; color: #6b4e16; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .bee-demo-list .bdl-item[aria-current="step"] .bdl-n { background: #c98a06; color: #fff; }
+    .bee-demo-list.is-drop { right: 0; bottom: auto; width: auto; max-height: 60vh; border-right: 0; border-bottom: 1px solid #e8d49a; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.18); }
+    .bee-demo-cap { position: fixed; left: 0; right: 0; z-index: 10001; display: grid; gap: 4px; padding: 10px 18px; border-bottom: 1px solid #e8d49a; background: #fff8e1; color: #3b2a1a; }
+    .bee-demo-cap .bd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+    .bee-demo-cap .bd-btn { min-height: 38px; padding: 4px 12px; border: 1px solid #94a3b8; border-radius: 8px; background: #fff; color: #1e293b; font-size: 13px; font-weight: 700; }
+    .bee-demo-cap .bd-btn:disabled { opacity: 0.45; }
+    .bee-demo-cap .bd-btn:focus-visible, .bee-demo-list .bdl-item:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+    .bee-demo-cap .bd-primary { border-color: #14532d; background: #15803d; color: #fff; }
+    .bee-demo-cap .bd-count { min-width: 4.2em; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
+    .bee-demo-cap .bd-autobox { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+    .bee-demo-cap .bd-auto[aria-pressed="true"], .bee-demo-cap .bd-pause[aria-pressed="true"] { background: #f0b531; color: #3b2a1a; }
+    .bee-demo-cap .bd-left { min-width: 0; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .bee-demo-cap .bd-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 4px; }
+    .bee-demo-cap .bd-style { padding: 0 10px; border: 1px solid #c98a06; border-radius: 999px; background: #fff; font-size: 14px; white-space: nowrap; }
+    .bee-demo-cap .bd-name { font-size: 21px; }
+    .bee-demo-cap .bd-when { max-width: 60em; margin: 0; font-size: 17px; line-height: 1.5; }
+    .bee-demo-cap .bd-note { max-width: 70em; margin: 0; color: #5d4a1f; font-size: 14px; }
+    .bee-demo-cap .bd-still { margin: 0; font-size: 14px; font-weight: 700; }
+    .bee-demo-shield { position: fixed; inset: 0; z-index: 9990; background: transparent; }
+    .bee-demo-stage { position: fixed; right: 0; bottom: 0; z-index: 9995; overflow: auto; padding: 24px clamp(16px, 3vw, 48px); background: #f0fdf4; }
+    .bd-panel { max-width: 640px; margin: 0 auto; overflow: hidden; border: 1px solid #cbd5e1; border-radius: 12px; background: #f8fafc; }
+    .bd-panel-head { padding: 12px 16px; background: #15803d; color: #fff; font-weight: 700; }
+    .bd-panel-body { min-height: min(50vh, 360px); padding: 8px; }
+    @media (max-width: 760px) {
+      .bee-demo-bar { gap: 4px 8px; padding: 5px 8px; }
+      .bee-demo-bar .bd-lead, .bee-demo-bar .bd-keys { display: none; }
+      .bee-demo-cap { padding: 8px 10px; }
+      .bee-demo-cap .bd-count { min-width: 3.6em; font-size: 19px; }
+      .bee-demo-cap .bd-autobox { margin-left: 0; }
+      .bee-demo-cap .bd-long { display: none; }
+      .bee-demo-cap .bd-name { font-size: 18px; }
+      .bee-demo-cap .bd-when { font-size: 15.5px; }
+      .bee-demo-stage { padding: 12px; }
     }
 
     #error-modal {
@@ -780,6 +894,47 @@
       }
     }
 
+    /* v88.16: スマレコ利用ガイドの左のもくじ（狭い幅は上に横並びの札）・表の見出しを残す・着いた所を光らせる。
+         本文を広く（1920 で 1600px まで）使う。文章の段落は 1 行 60 字まで。図と読み方の見た目は Guide.html の style が持つ */
+    @media (min-width: 700px) {
+      .app-pane.app-pane-wide > #manual-screen-scroll,
+      #manual-screen.app-pane.app-pane-wide > div:first-child {
+        padding-left: max(1rem, calc((100% - 1600px) / 2)) !important;
+        padding-right: max(1rem, calc((100% - 1600px) / 2)) !important;
+      }
+    }
+    .manual-content.g-has-side .g-more p, .manual-content.g-has-side .g-more li { max-width: 60em; }
+    .manual-content.g-has-side .toc { display: none; }
+    .manual-content.g-has-side header.g-hero { padding-bottom: 36px; }
+    .manual-content .g-layout { display: grid; grid-template-columns: 224px minmax(0, 1fr); gap: 24px; margin: 24px 0 0; align-items: start; }
+    .manual-content .g-layout > .container { max-width: none; margin: 0; padding: 0; min-width: 0; }
+    .manual-content .g-side { position: sticky; top: 12px; max-height: calc(100vh - 110px); overflow-y: auto; overscroll-behavior: contain; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 12px 8px; }
+    .manual-content .g-side-title { margin: 0 8px 6px; font-size: 12px; font-weight: 700; color: #475569; }
+    .manual-content .g-side ol { list-style: none; margin: 0; padding: 0; }
+    .manual-content .g-side a { display: flex; gap: 8px; align-items: baseline; padding: 7px 8px; border-radius: 10px; color: #334155; text-decoration: none; font-size: 14px; line-height: 1.45; }
+    .manual-content .g-side a:hover { background: #ecfdf5; color: #047857; }
+    .manual-content .g-side a.on { background: #047857; color: #fff; font-weight: 700; }
+    .manual-content .g-side-num { flex: 0 0 auto; min-width: 1.4em; font-weight: 800; font-size: 12px; color: #059669; }
+    .manual-content .g-side a.on .g-side-num { color: #d1fae5; }
+    .manual-content.g-has-side .ref-table thead th,
+    .manual-content.g-has-side .ref-table tr:first-child:not(:has(> td)) > th { position: sticky; top: var(--g-stick, 0px); z-index: 2; }
+    .manual-content section h2.g-land { animation: gLand 1.6s ease-out; border-radius: 12px; }
+    @keyframes gLand { 0% { background: #fef08a; } 100% { background: transparent; } }
+    .g-land-bar { animation: gLandBar 1.6s ease-out; }
+    @keyframes gLandBar { 0% { box-shadow: inset 0 0 0 3px #f59e0b; } 100% { box-shadow: inset 0 0 0 3px transparent; } }
+    @media (prefers-reduced-motion: reduce) {
+      .manual-content section h2.g-land, .g-land-bar { animation: none; outline: 3px solid #f59e0b; outline-offset: 2px; }
+    }
+    @media (max-width: 760px) {
+      .manual-content .g-layout { display: block; margin: 0; }
+      .manual-content .g-layout > .container { padding: 0 10px; }
+      .manual-content .g-side { top: 0; z-index: 6; max-height: none; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; border-radius: 0; border-width: 0 0 1px; padding: 8px 10px; margin: 0 0 12px; }
+      .manual-content .g-side-title { display: none; }
+      .manual-content .g-side ol { display: flex; gap: 6px; white-space: nowrap; }
+      .manual-content .g-side a { align-items: center; min-height: 36px; padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 999px; }
+    }
+    @media print { .manual-content .g-side { display: none; } .manual-content .g-layout { display: block; } }
+
     /* ============================================================
        v76.4: モードの色分け（送り先の取り違えを防ぐ）
          本部・SVへ送る報告 = 緑 ／ 店舗内だけで共有する記録 = ティール
@@ -838,9 +993,8 @@
 
     window.onerror = function (msg, url, line) {
       console.error("Global Error: " + msg + " (" + line + ")");
-      const overlay = document.getElementById('loading-overlay');
       const modal = document.getElementById('error-modal');
-      if (overlay) overlay.style.display = 'none';
+      try { loadHide_(); } catch (_) { const overlay = document.getElementById('loading-overlay'); if (overlay) overlay.style.display = 'none'; }
 
       if (modal) {
         document.getElementById('error-detail').innerText = "System Error: " + msg;
@@ -856,11 +1010,8 @@
 
 <body class="text-slate-800 bg-green-50">
   <!-- Loading Overlay -->
-  <div id="loading-overlay"
-    class="fixed inset-0 bg-slate-900/90 z-[9999] flex flex-col items-center justify-center text-white backdrop-blur-sm">
-    <div class="animate-spin rounded-full h-16 w-16 border-4 border-slate-600 border-t-green-500 mb-6"></div>
-    <p id="loading-msg" class="text-sm mt-3 text-slate-300 font-mono">System Initializing...</p>
-  </div>
+  <!-- v88.16: 中身（ハチのカード・やり直しのカード）は loadShow_／loadRetry_ が作る -->
+  <div id="loading-overlay"><div id="loading-card" class="loading-card"></div></div>
   <!-- Error Modal -->
   <div id="error-modal" class="fixed inset-0 bg-black/80 z-[10000] flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl p-6 max-w-sm w-full text-center shadow-2xl">
@@ -912,7 +1063,7 @@
       <!-- 基本（全員） -->
       <button onclick="window.showManual()"
         class="w-full text-left px-4 py-3 text-sm hover:bg-blue-50 text-blue-700 flex items-center font-bold">
-        <span class="material-icons text-lg mr-3">help_outline</span>ご利用ガイド</button>
+        <span class="material-icons text-lg mr-3">help_outline</span>スマレコ利用ガイド</button>
       <button onclick="window.setMyShop()"
         class="w-full text-left px-4 py-3 text-sm hover:bg-orange-50 text-orange-700 flex items-center font-bold">
         <span class="material-icons text-lg mr-3">storefront</span>マイ店舗を設定</button>
@@ -943,6 +1094,8 @@
       <button onclick="document.getElementById('pwa-guide').classList.toggle('hidden'); window.toggleMenu();"
         class="w-full text-left px-4 py-3 text-sm hover:bg-slate-50 text-blue-600 flex items-center">
         <span class="material-icons text-lg mr-3">install_mobile</span>ホーム画面に追加する方法</button>
+      <!-- v88.16: 待つ間のハチの絵（選ぶ所・見本の入口）。中身は fillMenuBee_ が作る（部品が読めない端末では出さない） -->
+      <div id="menu-bee" class="bee-pick hidden px-4 pt-2 pb-3"></div>
 
       <!-- ⑤ レポート作成（v84.0: 本部所属なら誰でも） -->
       <div id="report-create-section" class="hidden">
@@ -1768,10 +1921,10 @@
     <div class="flex items-center p-4 border-b bg-white shadow-sm sticky top-0 z-10"><button
         onclick="window.closeManual()" class="p-2 -ml-2 text-slate-600"><span
           class="material-icons">arrow_back</span></button>
-      <h2 class="text-lg font-bold ml-2 text-slate-700">ご利用ガイド</h2>
+      <h2 class="text-lg font-bold ml-2 text-slate-700">スマレコ利用ガイド</h2>
     </div>
     <div id="manual-screen-scroll" class="flex-grow overflow-y-auto manual-content">
-      <div class="p-6 text-slate-500 text-sm">ご利用ガイドを読み込んでいます…</div>
+      <div class="p-6 text-slate-500 text-sm">利用ガイドを読み込んでいます…</div>
     </div>
   </div>
   </div>
@@ -2291,14 +2444,32 @@
       }
       const sentToken = sessionToken;
       const payload = { action, sessionToken: sentToken, ...data };
-      const res = await fetch(CONFIG.GAS_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-        body: JSON.stringify(payload),
-        redirect: 'follow'
-      });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const json = await res.json();
+      // v88.16: 読むだけの操作は 30 秒で待つのをやめる（理由と「もう一度」を出す）。送る・直す操作は打ち切らない（届いたか分からなくなるため）
+      const ctl = (isReadAction_(action) && typeof AbortController === 'function') ? new AbortController() : null;
+      const giveUp = ctl ? setTimeout(function () { ctl.abort(); }, READ_GIVEUP_MS) : 0;
+      let json;
+      try {
+        let res;
+        try {
+          res = await fetch(CONFIG.GAS_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+            body: JSON.stringify(payload),
+            redirect: 'follow',
+            signal: ctl ? ctl.signal : undefined
+          });
+        } catch (err) {
+          throw netError_(ctl && ctl.signal.aborted ? 'timeout' : 'offline', err);
+        }
+        if (!res.ok) throw netError_(res.status === 429 || res.status >= 500 ? 'busy' : 'unreadable', 'HTTP ' + res.status);
+        try {
+          json = await res.json();
+        } catch (err) {
+          throw netError_(ctl && ctl.signal.aborted ? 'timeout' : 'unreadable', err);
+        }
+      } finally {
+        if (giveUp) clearTimeout(giveUp);
+      }
       if (json && json.error) {
         // 札が通らなかった（期限切れ・全端末ログアウト）。送った後に入り直していたら（古い札の返事）、新しい札は消さない
         if (String(json.error).indexOf('認証失敗') >= 0 && sessionToken === sentToken) {
@@ -2308,6 +2479,7 @@
         const e = new Error(json.error);
         e.serverError = true;          // サーバーが中身を見て断った（通信の失敗ではない）
         e.transient = !!json.transient;
+        if (e.transient) { e.kind = 'busy'; e.retryable = true; }   // v88.16: 混雑など、少し待てば通るもの
         throw e;
       }
       return json;
@@ -2358,8 +2530,7 @@
           //   混雑・時間切れ・同時実行の上限など、一時的なものだけ送り直す（送信番号が同じなので二重にはならない）
           if (e && e.serverError && !e.transient && !/一時|too many|timed out|timeout|Exceeded|混雑|同時|Service invoked|Rate/i.test(msg)) break;
           if (attempt < MAX_TRY) {
-            const msgEl = document.getElementById('loading-msg');
-            if (msgEl) msgEl.innerText = `通信エラー → 自動再送中 (${attempt}/${MAX_TRY - 1})...`;
+            loadStage_(`通信エラー → 自動再送中 (${attempt}/${MAX_TRY - 1})...`);
             await new Promise(r => setTimeout(r, 2000 * attempt));
           }
         }
@@ -2373,6 +2544,207 @@
       const data = (args.length === 1 && args[0] !== null && typeof args[0] === 'object' && !Array.isArray(args[0])) ? args[0] : {};
       return callGAS(funcName, data);
     }
+
+    // ============================================================
+    // v88.16: 待ちのハチ（共通の部品 mitsubachi.js 0.3.2 の写し＝_共通\ミツバチ が正）
+    //   決まり（PO 2026-11-24〜12-03）: 0.3 秒までの待ちには何も出さない／0.3 秒を超えたら字の横にハチ（置き場の真ん中）／
+    //   8 秒で「時間がかかっています」／読むだけの操作は 30 秒で待つのをやめて、困り顔・理由・「もう一度」（callGAS が打ち切る）。
+    //   出さない所: 録音中・カメラ中・押した釦の中・自動保存・写真の1枚ずつ（行の中）・人が直す失敗（権限・入力・ログインの期限）・
+    //   送る・直す操作の失敗（前と同じお知らせ・打ち切らない・「もう一度」も出さない＝届いたか分からないまま送らない）。
+    //   字は全部 textContent（部品も同じ）。部品が読めない端末は、前と同じ回る印と字
+    // ============================================================
+    const BEE_HINT_MS = 300, BEE_SLOW_MS = 8000, READ_GIVEUP_MS = 30000;
+    const BEE_SLOW_TEXT = '時間がかかっています（通信を確かめています）…';
+    const NET_MSG = {
+      timeout: '30 秒たっても返事がありませんでした。電波の良い所で、もう一度お試しください。',
+      offline: '通信できませんでした。電波やネットワークを確かめて、もう一度お試しください。',
+      busy: 'サーバーが混み合っています。少し待ってから、もう一度お試しください。',
+      unreadable: 'サーバーの返事を読めませんでした。少し待ってから、もう一度お試しください。'
+    };
+    function mb_() { return window.Mitsubachi || null; }
+    function el_(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = String(text); return e; }
+    /** 読むだけの操作（get・list で始まる）。写真（getReportImages）は行ごとに 30 秒で区切っているので外す */
+    function isReadAction_(action) { return /^(get|list)/.test(String(action || '')) && action !== 'getReportImages'; }
+    /** 通信の失敗（やり直せば直る）。字は人に見せる言葉・元の字は detail（失敗の記録に送る） */
+    function netError_(kind, cause) {
+      const e = new Error(NET_MSG[kind] || NET_MSG.offline);
+      e.kind = kind; e.retryable = true;
+      e.detail = String((cause && cause.message) || cause || '');
+      return e;
+    }
+    function isRetryable_(err) { return !!(err && err.retryable && !err.sessionExpired); }
+    function retryText_(err) {
+      if (err && err.kind && err.kind !== 'busy' && NET_MSG[err.kind]) return NET_MSG[err.kind];
+      return String((err && err.message) || NET_MSG.offline);
+    }
+
+    // ----- 画面ぜんたいの待ちの幕（開く・ログイン・送る・保存など） -----
+    const load_ = { h: null, plain: null, timers: [] };
+    function loadEls_() { return { n: document.getElementById('loading-overlay'), card: document.getElementById('loading-card') }; }
+    function clearLoadCard_() {
+      if (load_.h) { load_.h.end(); load_.h = null; }
+      load_.plain = null;
+      load_.timers.forEach(clearTimeout); load_.timers = [];
+      const c = document.getElementById('loading-card'); if (c) c.textContent = '';
+    }
+    /** 幕を出す。続けて呼ぶと（幕が出たまま）字だけ替えて 8 秒を数え直す。opt.style（B／C）はハチの見本だけが使う */
+    function loadShow_(text, opt) {
+      const { n, card } = loadEls_();
+      if (!n || !card) return;
+      opt = opt || {};
+      text = text || '読み込んでいます…';
+      if (n.classList.contains('is-error')) { clearLoadCard_(); n.classList.remove('is-error', 'is-shown', 'is-plain'); }
+      n.style.display = 'flex';
+      if (load_.h) { load_.h.stage(text); return; }
+      if (load_.plain) { load_.plain.textContent = text; return; }
+      const MB = mb_();
+      if (MB) {
+        load_.h = MB.wait(card, { text: text, delay: BEE_HINT_MS, slowMs: BEE_SLOW_MS, slowText: BEE_SLOW_TEXT, style: opt.style,
+          onShown: function () { n.classList.add('is-shown'); } });
+        return;
+      }
+      const sp = el_('div', 'sm-spin'); sp.setAttribute('aria-hidden', 'true');
+      load_.plain = el_('div', '', text);
+      card.appendChild(sp); card.appendChild(load_.plain); card.setAttribute('role', 'status');
+      n.classList.add('is-plain');
+      load_.timers.push(setTimeout(function () { n.classList.add('is-shown'); }, BEE_HINT_MS));
+      load_.timers.push(setTimeout(function () { if (load_.plain) load_.plain.textContent = BEE_SLOW_TEXT; }, BEE_SLOW_MS));
+    }
+    /** 幕の字だけ替える（段が進んだ）。8 秒を数え直す */
+    function loadStage_(text) {
+      if (load_.h) load_.h.stage(text);
+      else if (load_.plain) load_.plain.textContent = text;
+    }
+    function loadHide_() {
+      clearLoadCard_();
+      const n = document.getElementById('loading-overlay');
+      if (!n) return;
+      n.style.display = 'none';
+      n.classList.remove('is-shown', 'is-error', 'is-plain');
+    }
+    /** やり直せば直る失敗を、幕の同じ所に: 困り顔・理由・「もう一度」・「閉じる」。o: { title, text, retryLabel, retry, closeLabel, close, style } */
+    function loadRetry_(o) {
+      const { n, card } = loadEls_();
+      if (!n || !card) return;
+      clearLoadCard_();
+      n.style.display = 'flex';
+      n.classList.remove('is-plain'); n.classList.add('is-shown', 'is-error');
+      const run = function (fn) { return function () { loadHide_(); if (fn) fn(); }; };
+      const MB = mb_();
+      if (MB) {
+        MB.error(card, { title: o.title, text: o.text, retryLabel: o.retryLabel || 'もう一度', onRetry: run(o.retry),
+          closeLabel: o.closeLabel || '閉じる', onClose: run(o.close), size: 's64', style: o.style });
+      } else {
+        const box = el_('div', 'sm-plain-err'); box.setAttribute('role', 'alert');
+        box.appendChild(el_('strong', '', o.title)); box.appendChild(el_('p', '', o.text));
+        const acts = el_('div');
+        const a = el_('button', '', o.retryLabel || 'もう一度'); a.type = 'button';
+        const b = el_('button', '', o.closeLabel || '閉じる'); b.type = 'button';
+        const once = function (fn) { return function () { a.disabled = b.disabled = true; fn(); }; };
+        a.addEventListener('click', once(run(o.retry))); b.addEventListener('click', once(run(o.close)));
+        acts.appendChild(a); acts.appendChild(b); box.appendChild(acts); card.appendChild(box);
+      }
+      const first = card.querySelector('button'); if (first) first.focus();
+    }
+    // Esc＝「閉じる」（やり直せば直る失敗のカードが出ているときだけ）
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      const { n, card } = loadEls_();
+      if (!n || !n.classList.contains('is-error') || n.style.display === 'none') return;
+      const bs = card.querySelectorAll('button');
+      if (bs.length > 1 && !bs[bs.length - 1].disabled) bs[bs.length - 1].click();
+    });
+
+    // ----- 画面の中の1か所（一覧・資料の本文など）の待ち -----
+    /**
+     * host を空にして、0.3 秒を超えたら host の真ん中にハチと字。
+     * アプリが host の中身を描き替えたら（返事が来た・エラーを書いた）、すぐ消す＝呼ぶ側は終わりを言わなくてよい。
+     */
+    function waitIn_(host, text) {
+      if (!host) return null;
+      if (host._beeWait) host._beeWait.end();
+      host.textContent = '';
+      host.setAttribute('aria-busy', 'true');
+      let h = null, mo = null, plain = null, t = 0;
+      const w = {
+        end: function () {
+          if (mo) { mo.disconnect(); mo = null; }
+          if (t) { clearTimeout(t); t = 0; }
+          if (h) { h.end(); h = null; }
+          if (plain && plain.parentNode === host) host.removeChild(plain);
+          plain = null;
+          if (host._beeWait === w) { host._beeWait = null; host.removeAttribute('aria-busy'); }
+        }
+      };
+      host._beeWait = w;
+      const MB = mb_();
+      if (MB) {
+        h = MB.wait(host, { text: text || '読み込んでいます…', delay: BEE_HINT_MS, slowMs: BEE_SLOW_MS, slowText: BEE_SLOW_TEXT });
+      } else {
+        t = setTimeout(function () { t = 0; plain = el_('div', 'sm-wait-plain', text || '読み込んでいます…'); plain.setAttribute('role', 'status'); host.appendChild(plain); }, BEE_HINT_MS);
+      }
+      const mine = function (list) {
+        return Array.prototype.every.call(list, function (x) { return x === plain || (x.nodeType === 1 && x.classList.contains('mb-place')); });
+      };
+      mo = new MutationObserver(function (recs) {
+        for (let i = 0; i < recs.length; i++) {
+          if (!mine(recs[i].addedNodes) || !mine(recs[i].removedNodes)) { w.end(); return; }
+        }
+      });
+      mo.observe(host, { childList: true });
+      return w;
+    }
+    /**
+     * 読むだけの操作の失敗で、やり直せば直るもの（通信・30 秒・混雑）なら、host の真ん中に困り顔・理由・「もう一度」を出して true。
+     * ほかの失敗（権限・ログインの期限など）は false＝呼ぶ側が前と同じ字を出す
+     */
+    function failIn_(host, err, title, retry) {
+      if (!host || !isRetryable_(err)) return false;
+      if (host._beeWait) host._beeWait.end();
+      host.textContent = '';
+      const MB = mb_();
+      if (MB) {
+        MB.error(host, { title: title, text: retryText_(err), retryLabel: 'もう一度', onRetry: function () { retry(); }, size: 's64' });
+      } else {
+        const box = el_('div', 'sm-plain-err'); box.setAttribute('role', 'alert');
+        box.appendChild(el_('strong', '', title)); box.appendChild(el_('p', '', retryText_(err)));
+        const a = el_('button', '', 'もう一度'); a.type = 'button';
+        a.addEventListener('click', function () { a.disabled = true; retry(); });
+        box.appendChild(a); host.appendChild(box);
+      }
+      return true;
+    }
+    /** 空（まだ何も無い）のカード: 止まったハチ・ひとこと・次の一手。o: { title, text, actionLabel, onAction, style } */
+    function emptyIn_(host, o) {
+      if (!host) return;
+      if (host._beeWait) host._beeWait.end();
+      host.textContent = '';
+      const wrap = el_('div', 'sm-empty');
+      host.appendChild(wrap);
+      const MB = mb_();
+      if (MB) { MB.empty(wrap, { title: o.title, text: o.text, actionLabel: o.actionLabel, onAction: o.onAction, size: 's48', style: o.style }); return; }
+      const box = el_('div', 'sm-plain-err');
+      box.appendChild(el_('strong', '', o.title)); if (o.text) box.appendChild(el_('p', '', o.text));
+      if (o.actionLabel && o.onAction) {
+        const b = el_('button', '', o.actionLabel); b.type = 'button';
+        b.addEventListener('click', function () { b.disabled = true; o.onAction(); });
+        box.appendChild(b);
+      }
+      wrap.appendChild(box);
+    }
+    /** 小さなお知らせ（3 秒で消える・字は textContent） */
+    function toast_(text) {
+      const old = document.querySelector('.sm-toast'); if (old) old.remove();
+      const t = el_('div', 'sm-toast', text); t.setAttribute('role', 'status');
+      document.body.appendChild(t);
+      setTimeout(function () { t.remove(); }, 3000);
+    }
+    // ハチの見本（bee-demo.js）が使う本物の関数（見本は窓口を呼ばない＝ここに窓口を呼ぶ関数は渡さない）
+    window.SMARECO_BEE = Object.freeze({
+      show: loadShow_, stage: loadStage_, hide: loadHide_, retry: loadRetry_,
+      waitIn: waitIn_, failIn: failIn_, emptyIn: emptyIn_, toast: toast_,
+      NET_MSG: NET_MSG, closeMenu: function () { closeMenuIfOpen_(); }
+    });
 
     // ============================================================
     // v73.8: クライアント側 天気データキャッシュ（10分）
@@ -2435,16 +2807,21 @@
       const body   = document.getElementById('rd-body');
       const footer = document.getElementById('rd-footer');
       modal.classList.remove('hidden');
-      body.innerHTML   = '<div class="p-8 text-center text-slate-400 text-sm">読み込み中…</div>';
       footer.innerHTML = '';
-      try {
-        const detail = await runGasTask('getReportDetail', { id });
-        _currentReportDetailV73 = detail;
-        _isEditingReportV73 = false;
-        renderReportDetailV73_();
-      } catch (e) {
-        body.innerHTML = '<div class="p-8 text-center text-red-500 text-sm">エラー: ' + window.escapeHtmlV73(e.message || String(e)) + '</div>';
-      }
+      // v88.16: 0.3 秒を超えたら本文の真ん中にハチ。やり直せば直る失敗は「もう一度」（この画面のまま読み直す）
+      const load = async function () {
+        waitIn_(body, '報告を読み込んでいます…');
+        try {
+          const detail = await runGasTask('getReportDetail', { id });
+          _currentReportDetailV73 = detail;
+          _isEditingReportV73 = false;
+          renderReportDetailV73_();
+        } catch (e) {
+          if (failIn_(body, e, '報告を読み込めませんでした', load)) return;
+          body.innerHTML = '<div class="p-8 text-center text-red-500 text-sm">エラー: ' + window.escapeHtmlV73(e.message || String(e)) + '</div>';
+        }
+      };
+      await load();
     };
 
     window.closeReportDetail = function () {
@@ -2612,16 +2989,20 @@
       const body   = document.getElementById('ad-body');
       const footer = document.getElementById('ad-footer');
       modal.classList.remove('hidden');
-      body.innerHTML   = '<div class="p-8 text-center text-slate-400 text-sm">読み込み中…</div>';
       footer.innerHTML = '';
-      try {
-        const detail = await runGasTask('getAggregatedReportDetail', { docId });
-        _currentAggDetailV73 = detail;
-        _isEditingAggV73 = false;
-        renderAggregatedDetailV73_();
-      } catch (e) {
-        body.innerHTML = '<div class="p-8 text-center text-red-500 text-sm">エラー: ' + window.escapeHtmlV73(e.message || String(e)) + '</div>';
-      }
+      const load = async function () {
+        waitIn_(body, 'まとめ資料を読み込んでいます…');
+        try {
+          const detail = await runGasTask('getAggregatedReportDetail', { docId });
+          _currentAggDetailV73 = detail;
+          _isEditingAggV73 = false;
+          renderAggregatedDetailV73_();
+        } catch (e) {
+          if (failIn_(body, e, 'まとめ資料を読み込めませんでした', load)) return;
+          body.innerHTML = '<div class="p-8 text-center text-red-500 text-sm">エラー: ' + window.escapeHtmlV73(e.message || String(e)) + '</div>';
+        }
+      };
+      await load();
     };
 
     window.closeAggregatedDetail = function () {
@@ -2759,39 +3140,24 @@
     };
 
     // ローディングオーバーレイ付きでタスクを実行する関数
-    async function doWithLoading(loadingText, taskPromise) {
-      const overlay = document.getElementById('loading-overlay');
-      const mText = document.getElementById('loading-msg');
-
-      // UI表示
-      overlay.style.opacity = '1';
-      overlay.style.display = 'flex';
-      mText.innerText = loadingText;
-
+    //   v88.16: 幕はハチ（0.3 秒を超えたら・8 秒の字）。終わったらすぐ消す（前の版は 0.8 秒待ってから消していた）。
+    //   opt.retry（読むだけの操作だけ）: やり直せば直る失敗なら、同じ幕に困り顔と「もう一度」（opt.title・opt.close）。
+    //   送る・直す操作（opt.retry なし）の失敗は前と同じお知らせ
+    async function doWithLoading(loadingText, taskPromise, opt) {
+      loadShow_(loadingText);
       try {
         const result = await taskPromise;
+        loadHide_();
         return result;
-      }
-
-      catch (e) {
+      } catch (e) {
+        if (opt && opt.retry && isRetryable_(e)) {
+          loadRetry_({ title: opt.title || '読み込めませんでした', text: retryText_(e), retry: opt.retry, close: opt.close });
+          e.noticeShown = true;
+          throw e;
+        }
+        loadHide_();
         if (!noticeSessionExpired_(e)) alert("エラーが発生しました:\n" + e);
         throw e; // エラーを再スローして呼び出し元で検知できるようにする
-      }
-
-      finally {
-
-        // 完了後、少し待ってから消す（視認性向上のため）
-        setTimeout(() => {
-          overlay.style.opacity = '0';
-
-          setTimeout(() => {
-            overlay.style.display = 'none';
-          }
-
-            , 300);
-        }
-
-          , 500);
       }
     }
 
@@ -2973,7 +3339,7 @@
       if (verHqm) verHqm.textContent = verLabel;
       checkServerVersion_();
       pushOverlayHistory_();
-      // v88.3: ポータル等の「ご利用ガイド」から来たら、ホームの上にガイドを開く（戻るでホームへ）
+      // v88.3: ポータル等の「利用ガイド」から来たら、ホームの上にガイドを開く（戻るでホームへ）
       if (takeGuideRequest_()) window.showManual();
       // v76.3: 端末に古い版が残っていないか確認する（残っていれば入れ替えを促す）
       // v78.0: 版の確認が済んでから、残っている下書きの復元を尋ねる
@@ -3310,16 +3676,9 @@
 
     /** v83.1: 認証が通った後、プロフィールを受け取るまで「ログインしています…」を出す（固まって見えて押し直すのを防ぐ） */
     function showLoginProgress_(on) {
-      const overlay = document.getElementById('loading-overlay');
-      const msg = document.getElementById('loading-msg');
-      if (!overlay) return;
-      if (on) {
-        if (msg) msg.innerText = 'ログインしています…';
-        overlay.style.opacity = '1';   // 前の処理が薄くしたまま残っていても見えるように
-        overlay.style.display = 'flex';
-      } else {
-        overlay.style.display = 'none';
-      }
+      // v88.16: ハチの幕（0.3 秒を超えたら・8 秒の字）
+      if (on) loadShow_('ログインしています…');
+      else loadHide_();
     }
 
     window.startRedirectLogin_ = async function () {
@@ -3486,6 +3845,12 @@
         if (sessionToken && errEl) {   // 札は残っている＝通信やサーバーの一時的な問題
           errEl.textContent = '接続できませんでした。電波の良い所でもう一度開くか、「Google でログイン」を押してください。';
           errEl.classList.remove('hidden');
+          // v88.16: やり直せば直る失敗（通信・30 秒・混雑）は、幕に困り顔と「もう一度」（同じ札で続きから＝ログインし直さない）
+          if (isRetryable_(e)) {
+            loadRetry_({ title: 'Smart Record を開けませんでした', text: retryText_(e),
+              retry: function () { errEl.classList.add('hidden'); resumeSession_(); },
+              closeLabel: '閉じる（ログインの画面へ）', close: function () {} });
+          }
         }
       } finally {
         loginFlowActive_ = false;
@@ -3537,16 +3902,15 @@
         return;
       }
       errEl.classList.add('hidden');
-      const overlay = document.getElementById('loading-overlay');
-      overlay.style.display = 'flex';
+      loadShow_('登録しています…');
       try {
         const result = await callGAS('registerProfile', { name, shop });
-        overlay.style.display = 'none';
+        loadHide_();
         if (!result || result.error) throw new Error(result ? result.error : '登録失敗');
         document.getElementById('screen-register').classList.add('hidden');
         window.initApp(result);
       } catch (e) {
-        overlay.style.display = 'none';
+        loadHide_();
         errEl.textContent = '登録エラー: ' + e.message;
         errEl.classList.remove('hidden');
       }
@@ -3628,6 +3992,7 @@
         // メニューを開く際、必ず最上部にスクロールさせる
         const scrollArea = document.getElementById('admin-menu-scroll');
         if (scrollArea) scrollArea.scrollTop = 0;
+        try { fillMenuBee_(); } catch (e) { /* ハチの選ぶ所が作れなくてもメニューは開く */ }
       }
     }
 
@@ -3668,7 +4033,7 @@
 
       ;
 
-    // ご利用ガイドの本文はサーバー（GASの Guide.html＝唯一の原本）から取得する。
+    // スマレコ利用ガイドの本文はサーバー（GASの Guide.html＝唯一の原本）から取得する。
     // 公開される配信HTMLには本文を置かない方針のため、初回表示時に一度だけ読み込む。
     let _manualCache = null;
     // v88.3: ?guide=1 で来たか（1回だけ答える。答えたら印を消す）
@@ -3686,23 +4051,295 @@
       document.getElementById('manual-screen').classList.remove('hidden');
       const scrollArea = document.getElementById('manual-screen-scroll');
       if (scrollArea) scrollArea.scrollTop = 0;
-      if (!scrollArea || _manualCache) return;
-      try {
-        if (!_manualCache) {
-          const g = await callGAS('getGuide');
-          _manualCache = (g && g.html) || '';
-        }
-        scrollArea.innerHTML = _manualCache;
-        scrollArea.scrollTop = 0;
-      } catch (e) {
-        _manualCache = null;
-        scrollArea.innerHTML =
-          '<div class="p-6 text-sm text-red-600">ご利用ガイドを取得できませんでした：' +
-          String((e && e.message) || e) + '<br>時間をおいて再度お試しください。</div>';
-      }
+      if (!scrollArea) return;
+      if (_manualCache) { showGuideGo_(scrollArea); guidePin_(''); guideSpy_(); return; }
+      await loadManual_();
     }
 
       ;
+
+    /**
+     * v88.16: スマレコ利用ガイドの本文を読む（0.3 秒を超えたら本文の場所の真ん中にハチ・やり直せば直る失敗は「もう一度」）。
+     *   読めたら、いちばん下の「待つ間のハチの絵」・左のもくじ・画面へ飛ぶ釦を付ける（setupGuide_）
+     */
+    async function loadManual_() {
+      const scrollArea = document.getElementById('manual-screen-scroll');
+      waitIn_(scrollArea, '利用ガイドを読み込んでいます…');
+      try {
+        const g = await callGAS('getGuide');
+        _manualCache = (g && g.html) || '';
+        scrollArea.innerHTML = _manualCache;
+        try { setupGuide_(scrollArea); } catch (e2) { console.warn('利用ガイドのもくじ・ハチの節を付けられませんでした:', e2); }
+        scrollArea.scrollTop = 0;
+      } catch (e) {
+        _manualCache = null;
+        if (failIn_(scrollArea, e, '利用ガイドを読み込めませんでした', loadManual_)) return;
+        scrollArea.innerHTML =
+          '<div class="p-6 text-sm text-red-600">利用ガイドを取得できませんでした：' +
+          window.escapeHtmlV73(String((e && e.message) || e)) + '<br>時間をおいて再度お試しください。</div>';
+      }
+    }
+
+    /** v88.16: 本文を入れたあとに: ハチの節 → 左のもくじ（出ている節だけ）→ 画面へ飛ぶ釦（押す所は本文の枠で1つだけ受ける） */
+    function setupGuide_(root) {
+      fillGuideBee_(root);
+      buildGuideSide_(root);
+      showGuideGo_(root);
+      if (root.__gGo) return;
+      root.__gGo = 1;
+      root.addEventListener('click', function (ev) {
+        const b = ev.target && ev.target.closest ? ev.target.closest('[data-go]') : null;
+        if (b && root.contains(b)) { ev.preventDefault(); guideGo_(b.getAttribute('data-go'), b); }
+      });
+    }
+
+    /** v88.16: 窓口の Guide.html の節「待つ間のハチの絵」に、選ぶ所と見本の入口を入れて見せる（部品が読めない端末では出さない）。
+     *   前の Guide.html（その節が無い）なら、いちばん下に節ごと足す */
+    function fillGuideBee_(root) {
+      const sec = root.querySelector('#sec-bee'), slot = root.querySelector('#guide-bee-slot');
+      if (!sec || !slot) { addGuideBeeSection_(root); return; }
+      if (!mb_() || slot.childNodes.length) return;
+      beeGuideParts_(slot);
+      sec.hidden = false;
+    }
+    function beeGuideParts_(host) {
+      const MB = mb_();
+      if (!MB) return;
+      const pick = el_('div', 'bee-pick bee-guide-pick');
+      pick.appendChild(el_('p', 'bee-pick-title', 'ハチの絵を選ぶ（押すとすぐ替わります）'));
+      MB.picker(pick, { title: 'ハチ：' });
+      host.appendChild(pick);
+      const demo = el_('button', 'bee-guide-demo', 'ハチの見本を見る'); demo.type = 'button'; demo.id = 'guide-bee-demo';
+      demo.addEventListener('click', function () { openBeeDemo_({ fromGuide: true }); });
+      host.appendChild(demo);
+    }
+
+    /**
+     * v88.16: 利用ガイドの左のもくじ（標準の形＝サイドの目次と本文の連動）。760px までは上に横並びの札。
+     *   押す → その節へ滑らせて着き、見出しを光らせる／送る → いまの節に印（aria-current）。
+     *   いちばん下まで送ったときは、押した節（押していなければ見えている最後の節）に印。自分で送ると、押した印は外れる
+     */
+    let _gSide = null;
+    function buildGuideSide_(root) {
+      const box = root.querySelector('.container');
+      if (!box || root.querySelector('.g-side')) return;
+      const secs = Array.prototype.filter.call(box.children, function (s) { return s.tagName === 'SECTION' && s.id && !s.hidden; });
+      if (secs.length < 3) return;
+      const nav = el_('nav', 'g-side'); nav.setAttribute('aria-label', 'もくじ');
+      nav.appendChild(el_('p', 'g-side-title', 'もくじ'));
+      const ol = el_('ol');
+      const links = secs.map(function (s) {
+        const h = s.querySelector('h2'), n = h && h.querySelector('.sec-num');
+        const num = n ? n.textContent.trim() : '';
+        const name = s.getAttribute('data-nav') || (h ? h.textContent.replace(num, '').trim() : s.id);
+        const a = el_('a'); a.href = '#' + s.id;
+        a.appendChild(el_('span', 'g-side-num', num)); a.appendChild(el_('span', 'g-side-name', name));
+        a.addEventListener('click', function (ev) { ev.preventDefault(); guideJump_(s.id); });
+        const li = el_('li'); li.appendChild(a); ol.appendChild(li);
+        return a;
+      });
+      nav.appendChild(ol);
+      const lay = el_('div', 'g-layout');
+      box.parentNode.insertBefore(lay, box);
+      lay.appendChild(nav); lay.appendChild(box);
+      root.classList.add('g-has-side');
+      _gSide = { root: root, nav: nav, secs: secs, links: links, pin: '', cur: -1, stick: -1 };
+      if (!root.__gSpy) {
+        root.__gSpy = 1;
+        let queued = false;
+        root.addEventListener('scroll', function () {
+          if (queued) return;
+          queued = true;
+          setTimeout(function () { queued = false; guideSpy_(); }, 60);
+        }, { passive: true });
+        ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(function (t) {
+          root.addEventListener(t, function () { if (_gSide && _gSide.pin) _gSide.pin = ''; }, { passive: true });
+        });
+        window.addEventListener('resize', function () { if (_gSide) { _gSide.cur = -1; guideSpy_(); } });
+      }
+      guideSpy_();
+    }
+    /** 狭い幅で上に貼り付く札の並びの高さ（広い幅は 0） */
+    function guideStick_(g) {
+      return (window.matchMedia && matchMedia('(max-width: 760px)').matches) ? g.nav.offsetHeight : 0;
+    }
+    function guideSpy_() {
+      const g = _gSide;
+      if (!g || document.getElementById('manual-screen').classList.contains('hidden')) return;
+      const r = g.root, stick = guideStick_(g);
+      if (stick !== g.stick) { g.stick = stick; r.style.setProperty('--g-stick', stick + 'px'); }
+      let cur = 0;
+      const pinned = g.pin ? g.secs.findIndex(function (s) { return s.id === g.pin; }) : -1;
+      if (pinned >= 0) cur = pinned;
+      else {
+        const line = r.getBoundingClientRect().top + stick + 24;
+        g.secs.forEach(function (s, i) { if (s.getBoundingClientRect().top <= line) cur = i; });
+        if (r.scrollTop + r.clientHeight >= r.scrollHeight - 2) {   // いちばん下: 見えている最後の見出し
+          const bottom = r.getBoundingClientRect().bottom - 8;
+          g.secs.forEach(function (s, i) { const h = s.querySelector('h2') || s; if (h.getBoundingClientRect().top < bottom) cur = i; });
+        }
+      }
+      if (cur === g.cur) return;
+      g.cur = cur;
+      g.links.forEach(function (a, i) {
+        if (i === cur) { a.setAttribute('aria-current', 'location'); a.classList.add('on'); }
+        else { a.removeAttribute('aria-current'); a.classList.remove('on'); }
+      });
+      // 印の札がもくじ（または上の札の並び）の外なら、もくじの中だけを送って見せる（本文は動かさない）
+      const a = g.links[cur], nr = g.nav.getBoundingClientRect(), ar = a.getBoundingClientRect();
+      if (ar.top < nr.top || ar.bottom > nr.bottom) g.nav.scrollTop += ar.top - nr.top - (nr.height - ar.height) / 2;
+      if (ar.left < nr.left || ar.right > nr.right) g.nav.scrollLeft += ar.left - nr.left - (nr.width - ar.width) / 2;
+    }
+    function guidePin_(id) { if (_gSide) _gSide.pin = id; }
+    /** その節へ滑らせて着く（枠の中の位置を自分で出す＝scrollIntoView に頼らない）。見出しを光らせる */
+    function guideJump_(id) {
+      const r = document.getElementById('manual-screen-scroll'), el = document.getElementById(id);
+      if (!r || !el) return;
+      guidePin_(id);
+      const to = Math.max(0, Math.min(r.scrollHeight - r.clientHeight,
+        r.scrollTop + el.getBoundingClientRect().top - r.getBoundingClientRect().top - (_gSide ? guideStick_(_gSide) : 0) - 8));
+      glideTo_(r, to, function () { return !_gSide || _gSide.pin === id; });
+      guideSpy_();
+      const h = el.querySelector('h2') || el;
+      h.classList.remove('g-land'); void h.offsetWidth; h.classList.add('g-land');
+      setTimeout(function () { h.classList.remove('g-land'); }, 1800);
+    }
+    /** 枠を to まで滑らせる。見えていないタブ・動きを減らす設定はすぐ着く。動かなかったときも時間がたてば着かせる。keep() が偽になったら（人が自分で送った）やめる */
+    function glideTo_(r, to, keep) {
+      const from = r.scrollTop, d = to - from;
+      const still = document.visibilityState === 'hidden' || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+      if (Math.abs(d) < 2 || still) { r.scrollTop = to; return; }
+      const dur = 320, t0 = performance.now();
+      let done = false;
+      (function step() {
+        if (done) return;
+        if (!keep()) { done = true; return; }
+        const k = Math.min(1, (performance.now() - t0) / dur);
+        r.scrollTop = from + d * (1 - Math.pow(1 - k, 3));
+        if (k < 1) requestAnimationFrame(step); else done = true;
+      })();
+      setTimeout(function () { if (!done) { done = true; if (keep()) r.scrollTop = to; } }, dur + 90);
+    }
+
+    /**
+     * v88.16: 利用ガイドから、その画面へ直接飛ぶ釦（行き先はこの表1か所）。見られない人には釦を出さない
+     *   （釦を出すかは、その人のメニュー・ホームにその入口が出ているかで決める。開いた先でも窓口は今までどおり役割を確かめる）。
+     *   飛んだ先の帯の左端は「← 利用ガイドに戻る」。閉じると（どの閉じ方でも）ガイドの元の位置へ戻る
+     */
+    const GUIDE_GO_ = {
+      instore:    { screen: 'instore-screen',     open: function () { window.openInstore(); },          ok: function () { return shown_('mode-tabs-home'); } },
+      knowledge:  { screen: 'knowledge-screen',   open: function () { window.openKnowledge(); },        ok: function () { return true; } },
+      hqmeetings: { screen: 'hq-meetings-screen', open: function () { window.openHqMeetings(); },       ok: function () { return shown_('menu-hq-meetings'); } },
+      users:      { screen: 'users-screen',       open: function () { window.openUsers(); },            ok: function () { return shown_('menu-users'); } },
+      dash:       { screen: 'dash-screen',        open: function () { window.showWeatherDashboard(); }, ok: function () { return true; } },
+      map:        { screen: 'map-screen',         open: function () { window.showMap(); },              ok: function () { return true; } },
+      help:       { screen: 'help-screen',        open: function () { window.showHelp(); },             ok: function () { return true; } },
+      myreports:  { screen: 'sub-screen',         open: function () { window.openMyReports(); },        ok: function () { return true; } },
+      shop:       { screen: 'shop-select-screen', open: function () { window.setMyShop(); },            ok: function () { return true; } },
+      hqadmin:    { screen: 'hq-admin-screen',    open: function () { window.showHQAdmin(); },          ok: function () { return shown_('btn-hq-admin'); } }
+    };
+    window.SMARECO_GUIDE_GO = Object.freeze(Object.keys(GUIDE_GO_).reduce(function (o, k) { o[k] = GUIDE_GO_[k].screen; return o; }, {}));   // 試験が「飛べない釦 0」を数える
+    function shown_(id) { const e = document.getElementById(id); return !!e && !e.classList.contains('hidden'); }
+    function showGuideGo_(root) {
+      root.querySelectorAll('.g-go').forEach(function (p) {
+        let any = false;
+        p.querySelectorAll('[data-go]').forEach(function (b) {
+          const t = GUIDE_GO_[b.getAttribute('data-go')];
+          const ok = !!t && t.ok();
+          b.hidden = !ok;
+          if (ok) any = true;
+        });
+        p.hidden = !any;
+      });
+    }
+    function guideGo_(key, btn) {
+      const t = GUIDE_GO_[key];
+      if (!t || !t.ok()) return;
+      const sc = document.getElementById('manual-screen-scroll');
+      const backTop = sc ? sc.scrollTop : 0;
+      try { t.open(); } catch (e) { console.warn('利用ガイドから開けませんでした:', e); return; }
+      const scr = document.getElementById(t.screen);
+      if (!scr || scr.classList.contains('hidden')) return;
+      const nb = scr.querySelector('.sm-nav-back');
+      const keepNodes = nb ? Array.prototype.slice.call(nb.childNodes) : null;
+      const keepLabel = nb ? nb.getAttribute('aria-label') : '';
+      if (nb) {
+        nb.textContent = '';
+        nb.appendChild(el_('span', '', '← ')); nb.appendChild(el_('span', 'sm-nav-back-long', '利用ガイドに')); nb.appendChild(document.createTextNode('戻る'));
+        nb.setAttribute('aria-label', '利用ガイドに戻る');
+      }
+      const bar = scr.firstElementChild;
+      if (bar) {
+        bar.classList.remove('g-land-bar'); void bar.offsetWidth; bar.classList.add('g-land-bar');
+        setTimeout(function () { bar.classList.remove('g-land-bar'); }, 1800);
+      }
+      const mo = new MutationObserver(function () {
+        if (!scr.classList.contains('hidden')) return;
+        mo.disconnect();
+        if (nb && keepNodes) { nb.textContent = ''; keepNodes.forEach(function (n) { nb.appendChild(n); }); nb.setAttribute('aria-label', keepLabel || 'ひとつ前に戻る'); }
+        if (topVisibleOverlay_()) return;                 // ほかの画面へ移った（ガイドへは戻さない）
+        document.getElementById('manual-screen').classList.remove('hidden');
+        updateBodyScrollLock_();
+        if (sc) sc.scrollTop = backTop;
+        guidePin_(''); guideSpy_();
+        try { btn.focus({ preventScroll: true }); } catch (_) { /* 古い端末は focus の引数を受けない */ }
+      });
+      mo.observe(scr, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    /** v88.16: 前の Guide.html（ハチの節が無い）のときだけ: いちばん下に節「待つ間のハチの絵」と、もくじの1行を足す。字は全部 textContent */
+    function addGuideBeeSection_(root) {
+      if (!root || document.getElementById('sec-bee')) return;
+      const box = root.querySelector('.container') || root;
+      const sec = el_('section'); sec.id = 'sec-bee';
+      const h2 = el_('h2'); h2.appendChild(el_('span', 'sec-num', '14')); h2.appendChild(document.createTextNode(' 待つ間のハチの絵'));
+      sec.appendChild(h2);
+      sec.appendChild(el_('p', '', '読み込みや送信に 0.3 秒より長くかかると、字の横にハチが 8 の字に飛びます。8 秒を超えると、字の下が「時間がかかっています」に替わります。'));
+      sec.appendChild(el_('p', '', '読み込みが 30 秒たっても終わらないときは待つのをやめて、困ったハチと理由と「もう一度」を出します。送信・保存は途中で止めません。'));
+      beeGuideParts_(sec);
+      sec.appendChild(el_('p', 'bee-note', '選んだ絵は、この端末のブラウザに覚えます。店の PC はみんなで使うので、選びは店の PC ごとに効きます。'));
+      box.appendChild(sec);
+      const toc = root.querySelector('.toc-grid');
+      if (toc) {
+        const a = el_('a'); a.href = '#sec-bee';
+        a.appendChild(el_('span', 'num', '14')); a.appendChild(document.createTextNode('待つ間のハチ'));
+        a.addEventListener('click', function (ev) { ev.preventDefault(); window.scrollToManualSection('sec-bee'); });
+        toc.appendChild(a);
+      }
+    }
+
+    /** v88.16: 右上のメニューの「待つ間のハチの絵」（選ぶ所と見本の入口）。メニューを最初に開いたときに作る */
+    function fillMenuBee_() {
+      const host = document.getElementById('menu-bee');
+      const MB = mb_();
+      if (!host || host.childNodes.length || !MB) return;
+      host.appendChild(el_('p', 'bee-pick-title', '待つ間のハチの絵'));
+      MB.picker(host, { title: 'ハチ：' });
+      const open = el_('button', 'bee-demo-open'); open.type = 'button'; open.id = 'bee-demo-open';
+      open.appendChild(el_('strong', '', 'ハチの見本を見る'));
+      open.appendChild(el_('small', '', '待ち・つながらない・空のときのハチを、1場面ずつ自分のペースで見ます（見るだけ）'));
+      open.addEventListener('click', function () { openBeeDemo_({}); });
+      host.appendChild(open);
+      host.classList.remove('hidden');
+    }
+
+    /** v88.16: ハチの見本（bee-demo.js）は、押したときに読む（開く速さを落とさない）。窓口は呼ばない */
+    let _beeDemoLoading = null;
+    function openBeeDemo_(opt) {
+      closeMenuIfOpen_();
+      if (window.SMARECO_BEE_DEMO) { window.SMARECO_BEE_DEMO.start(opt); return; }
+      if (!_beeDemoLoading) {
+        _beeDemoLoading = new Promise(function (resolve, reject) {
+          const s = document.createElement('script');
+          s.src = 'bee-demo.js?v=' + encodeURIComponent(APP_VERSION);
+          s.onload = resolve;
+          s.onerror = function () { _beeDemoLoading = null; reject(new Error('見本を読み込めませんでした')); };
+          document.head.appendChild(s);
+        });
+      }
+      _beeDemoLoading.then(function () { if (window.SMARECO_BEE_DEMO) window.SMARECO_BEE_DEMO.start(opt); })
+        .catch(function () { alert('ハチの見本を読み込めませんでした。電波の良い所で、もう一度お試しください。'); });
+    }
 
     window.closeManual = function () {
       document.getElementById('manual-screen').classList.add('hidden');
@@ -4172,7 +4809,7 @@
               imageBase64List: imageBase64List,
               location: loc
             };
-            document.getElementById('loading-msg').innerText = photoOnly ? "写真を送信中..." : "AI解析・送信中...";
+            loadStage_(photoOnly ? "写真を送信中..." : "AI解析・送信中...");
 
             // v75.0(⑤): エラー切り分け用メタ（録音長・概算ペイロードサイズKB）
             const audioSecMeta = recTime;
@@ -4203,7 +4840,7 @@
                   return;
                 }
                 // ユーザーが「このまま送信」を選択 → forceSend で再送
-                document.getElementById('loading-msg').innerText = "送信中...";
+                loadStage_("送信中...");
                 payload.forceSend = true;
                 res = await submitVoiceReportWithRetry_(payload, audioSecMeta, payloadKbMeta);
               }
@@ -4507,7 +5144,16 @@
 
         , 300);
 
-      doWithLoading("マップデータ取得中...", getDashboardDataCached()).then(drawMapPins);
+      loadMapPins_();
+    }
+
+      ;
+
+    /** v88.16: 天気マップの店の印を読む。やり直せば直る失敗は、幕に「もう一度」（マップの画面のまま読み直す） */
+    function loadMapPins_() {
+      doWithLoading("マップデータ取得中...", getDashboardDataCached(), {
+        title: '天気マップを読み込めませんでした', retry: loadMapPins_, closeLabel: '閉じる', close: function () {}
+      }).then(drawMapPins).catch(function () { /* お知らせは doWithLoading が出した */ });
     }
 
       ;
@@ -4553,7 +5199,7 @@
 
     window.refreshDash = function (forceRefresh) {
       const div = document.getElementById('dash-content');
-      div.innerHTML = '<div class="text-center mt-10 text-slate-400">Loading...</div>';
+      waitIn_(div, '週間予報を読み込んでいます…');   // v88.16: 0.3 秒を超えたら真ん中にハチ
       const savedShop = localStorage.getItem('my_shop_name');
 
       // 非同期処理で取得して描画 — v73.8: 通常はキャッシュ、♻️更新ボタンは forceRefresh=true で最新取得
@@ -4576,6 +5222,10 @@
 
             , 800);
         }
+      }).catch(function (e) {
+        // v88.16: 前の版は失敗しても「Loading...」のまま止まっていた
+        if (failIn_(div, e, '週間予報を読み込めませんでした', function () { window.refreshDash(forceRefresh); })) return;
+        div.innerHTML = '<div class="text-center mt-10 text-red-500 text-sm">読み込みエラー: ' + window.escapeHtmlV73(e.message || String(e)) + '</div>';
       });
     }
 
@@ -4642,7 +5292,15 @@
       const list = document.getElementById('shop-select-list');
       screen.classList.remove('hidden');
       list.scrollTop = 0; // スクロールリセット
-      list.innerHTML = '<div class="text-center py-10 text-slate-400">読み込み中...</div>';
+      loadShopSelectList_();
+    }
+
+      ;
+
+    /** v88.16: マイ店舗の一覧を読む（0.3 秒を超えたらハチ・やり直せば直る失敗は「もう一度」） */
+    function loadShopSelectList_() {
+      const list = document.getElementById('shop-select-list');
+      waitIn_(list, '店の一覧を読み込んでいます…');
 
       getDashboardDataCached().then((data) => {
         if (!data || data.length === 0) {
@@ -4660,11 +5318,12 @@
 
           btn.onclick = () => window.saveSelectedShop(s.name);
 
-          btn.innerHTML = ` <span class="font-bold text-slate-700" >${s.name}</span> ${isCurrent ? '<span class="material-icons text-green-500">check_circle</span>' : '<span class="material-icons text-slate-300">radio_button_unchecked</span>'}`;
+          btn.innerHTML = ` <span class="font-bold text-slate-700" >${window.escapeHtmlV73(s.name)}</span> ${isCurrent ? '<span class="material-icons text-green-500">check_circle</span>' : '<span class="material-icons text-slate-300">radio_button_unchecked</span>'}`;
           list.appendChild(btn);
         });
 
       }).catch(e => {
+        if (failIn_(list, e, '店の一覧を読み込めませんでした', loadShopSelectList_)) return;
         list.innerHTML = '<div class="text-center py-10 text-red-400">データの取得に失敗しました</div>';
       });
     }
@@ -4724,11 +5383,18 @@
       const modal = document.getElementById('patrol-share-modal');
       const body  = document.getElementById('psm-body');
       modal.classList.remove('hidden');
-      body.innerHTML = '<div class="p-6 text-center text-slate-400 text-sm">送り先リストを読み込み中…</div>';
+      await loadPatrolShareTargets_();
+    };
+
+    /** v88.16: 巡回まとめの送り先を読む（0.3 秒を超えたらハチ・やり直せば直る失敗は「もう一度」） */
+    async function loadPatrolShareTargets_() {
+      const body = document.getElementById('psm-body');
+      waitIn_(body, '送り先リストを読み込んでいます…');
       try {
         const targets = await runGasTask('getShareTargets');
         renderPatrolShareTargets_(targets);
       } catch (e) {
+        if (failIn_(body, e, '送り先リストを読み込めませんでした', loadPatrolShareTargets_)) return;
         body.innerHTML = '<div class="p-4 text-xs text-red-500">送り先リストを取得できませんでした（' +
           window.escapeHtmlV73(e.message || String(e)) +
           '）。<br>このまま「まとめを作成」すると、本部のみ閲覧のまとめが作成されます。</div>';
@@ -4820,14 +5486,30 @@
       document.getElementById('sub-title').innerText = "マイレポート";
       const body = document.getElementById('sub-body');
       body.scrollTop = 0;
-      body.innerHTML = '<div class="p-8 text-center text-slate-400 text-sm">読み込み中…</div>';
+      loadMyReports_();
+    };
 
+    /**
+     * v88.16: マイレポートの2つの一覧を読む。0.3 秒を超えたら真ん中にハチ。
+     *   通信の失敗（やり直せば直る）は「もう一度」（前の版は黙って「まだ報告がありません」にしていた）。両方とも空なら空のカード
+     */
+    function loadMyReports_() {
+      const body = document.getElementById('sub-body');
+      waitIn_(body, 'マイレポートを読み込んでいます…');
+      const soft = function (p) { return p.catch(function (e) { return { __err: e }; }); };
       Promise.all([
-        runGasTask('getMyHistory').catch(() => []),
-        runGasTask('getAggregatedReports').catch(() => [])
+        soft(runGasTask('getMyHistory')),
+        soft(runGasTask('getAggregatedReports'))
       ]).then(function (results) {
+        const netErr = results.map(function (r) { return r && r.__err; }).filter(isRetryable_)[0];
+        if (netErr && failIn_(body, netErr, 'マイレポートを読み込めませんでした', loadMyReports_)) return;
         const history = Array.isArray(results[0]) ? results[0] : [];
         const aggregated = Array.isArray(results[1]) ? results[1] : [];
+        if (!history.length && !aggregated.length) {
+          emptyIn_(body, { title: 'まだ報告がありません', text: '送った報告と、届いたまとめが、ここに並びます。',
+            actionLabel: 'ホームへ戻る', onAction: function () { window.closeSub(); } });
+          return;
+        }
 
         // v75.0(①②): まとめレポートはサーバー側で権限フィルタ済み。
         //   本部メンバー＝全まとめ／それ以外＝自分が作成した巡回まとめ＋自店舗宛に共有された巡回まとめのみ
@@ -4864,7 +5546,7 @@
       }).catch(function (e) {
         body.innerHTML = '<div class="p-8 text-center text-red-500 text-sm">読み込みエラー: ' + window.escapeHtmlV73(e.message || String(e)) + '</div>';
       });
-    };
+    }
 
     // 個別報告 行レンダラ（showHistory / openMyReports 共用）
     window.renderHistoryRows_ = function (list) {
@@ -4923,16 +5605,20 @@
       document.getElementById('sub-title').innerText = "今月のレポート一覧";
       const body = document.getElementById('sub-body');
       body.scrollTop = 0;
-      body.innerHTML = '<div class="p-8 text-center text-slate-400 text-sm">読み込み中…</div>';
-      runGasTask('getAggregatedReports').then(function (r) {
-        if (!r || r.length === 0) {
-          body.innerHTML = '<div class="p-8 text-center text-slate-400 text-sm">今月のレポートはまだありません</div>';
-          return;
-        }
-        body.innerHTML = window.renderAggregatedRows_(r);
-      }).catch(function (e) {
-        body.innerHTML = '<div class="p-8 text-center text-red-500 text-sm">読み込みエラー: ' + window.escapeHtmlV73(e.message || String(e)) + '</div>';
-      });
+      const load = function () {
+        waitIn_(body, 'レポートを読み込んでいます…');
+        runGasTask('getAggregatedReports').then(function (r) {
+          if (!r || r.length === 0) {
+            emptyIn_(body, { title: '今月のレポートはまだありません', text: 'まとめが作られると、ここに並びます。', actionLabel: 'ホームへ戻る', onAction: function () { window.closeSub(); } });
+            return;
+          }
+          body.innerHTML = window.renderAggregatedRows_(r);
+        }).catch(function (e) {
+          if (failIn_(body, e, 'レポートを読み込めませんでした', load)) return;
+          body.innerHTML = '<div class="p-8 text-center text-red-500 text-sm">読み込みエラー: ' + window.escapeHtmlV73(e.message || String(e)) + '</div>';
+        });
+      };
+      load();
     };
 
     // 互換: 個別報告履歴 単独ビュー（現在の主入口は openMyReports）
@@ -4941,16 +5627,20 @@
       document.getElementById('sub-title').innerText = "送信履歴";
       const body = document.getElementById('sub-body');
       body.scrollTop = 0;
-      body.innerHTML = '<div class="p-8 text-center text-slate-400 text-sm">読み込み中…</div>';
-      runGasTask('getMyHistory').then(function (h) {
-        if (!h || h.length === 0) {
-          body.innerHTML = '<div class="p-8 text-center text-slate-400 text-sm">履歴がありません</div>';
-          return;
-        }
-        body.innerHTML = window.renderHistoryRows_(h);
-      }).catch(function (e) {
-        body.innerHTML = '<div class="p-8 text-center text-red-500 text-sm">読み込みエラー: ' + window.escapeHtmlV73(e.message || String(e)) + '</div>';
-      });
+      const load = function () {
+        waitIn_(body, '送信履歴を読み込んでいます…');
+        runGasTask('getMyHistory').then(function (h) {
+          if (!h || h.length === 0) {
+            emptyIn_(body, { title: '履歴がありません', text: '送った報告が、ここに並びます。', actionLabel: 'ホームへ戻る', onAction: function () { window.closeSub(); } });
+            return;
+          }
+          body.innerHTML = window.renderHistoryRows_(h);
+        }).catch(function (e) {
+          if (failIn_(body, e, '送信履歴を読み込めませんでした', load)) return;
+          body.innerHTML = '<div class="p-8 text-center text-red-500 text-sm">読み込みエラー: ' + window.escapeHtmlV73(e.message || String(e)) + '</div>';
+        });
+      };
+      load();
     };
 
     window.forceWeatherUpdate = function () {
@@ -4964,12 +5654,8 @@
 
       ;
 
-    window.scrollToManualSection = function (id) {
-      const el = document.getElementById(id);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth' });
-      }
-    };
+    // v88.16: 利用ガイドの節へ（左のもくじと同じ動き＝枠の中の位置を自分で出して滑らせる。scrollIntoView は全画面の枠の中で効かないことがある）
+    window.scrollToManualSection = function (id) { guideJump_(id); };
 
     // ============================================================
     // 本部配信管理 (HQ_ADMIN専用)
@@ -5092,17 +5778,20 @@
     // ③ 一覧取得・表示
     window.loadHQAlertList = async function () {
       const listEl = document.getElementById('hq-alert-list');
-      listEl.innerHTML = '<div class="text-center text-slate-400 text-sm py-8">読み込み中...</div>';
+      waitIn_(listEl, '配信履歴を読み込んでいます…');   // v88.16: 0.3 秒を超えたら真ん中にハチ
       try {
         const list = await callGAS('getHQAlertList', {});
         window._hqAlertList = list || [];
         if (!list || list.length === 0) {
-          listEl.innerHTML = '<div class="text-center text-slate-400 text-sm py-8">配信履歴はありません</div>';
+          emptyIn_(listEl, { title: '配信履歴はありません', text: '配信すると、ここに並びます。' });
           return;
         }
+        // v88.16: 画面に出す字は全部エスケープする（題・本文・宛先・作った人などは本部の方が打った字）
+        const escFields = function (o) { const r = {}; Object.keys(o || {}).forEach(function (k) { r[k] = (typeof o[k] === 'string') ? window.escapeHtmlV73(o[k]) : o[k]; }); return r; };
         const statusColor = { '配信中':'bg-green-100 text-green-800', '有効':'bg-indigo-100 text-indigo-800',
           '待機中':'bg-yellow-100 text-yellow-800', '配信済':'bg-slate-100 text-slate-500', '停止':'bg-red-100 text-red-600' };
-        listEl.innerHTML = list.map(a => {
+        listEl.innerHTML = list.map(a0 => {
+          const a = escFields(a0);
           const sc = statusColor[a.status] || 'bg-slate-100 text-slate-500';
           const canStop = (a.status === '配信中' || a.status === '有効' || a.status === '待機中');
 
@@ -5137,7 +5826,7 @@
               <span class="font-bold text-sm text-slate-700 flex-1 mr-2">${a.title}</span>
               <span class="text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${sc}">${a.status}</span>
             </div>
-            <p class="text-xs text-slate-500 mb-2">${a.msg}${a.msg.length >= 50 ? '…' : ''}</p>
+            <p class="text-xs text-slate-500 mb-2">${a.msg}${String(a0.msg || '').length >= 50 ? '…' : ''}</p>
             <div class="flex flex-wrap gap-2 text-[10px] text-slate-400 mb-1">
               <span>📍 ${a.target}</span>
               <span>🕐 ${a.type === '定期' ? '定期 ' : ''}${schedInfo}</span>
@@ -5157,7 +5846,8 @@
           </div>`;
         }).join('');
       } catch (e) {
-        listEl.innerHTML = `<div class="text-center text-red-400 text-sm py-8">取得エラー: ${e.message}</div>`;
+        if (failIn_(listEl, e, '配信履歴を読み込めませんでした', window.loadHQAlertList)) return;
+        listEl.innerHTML = `<div class="text-center text-red-400 text-sm py-8">取得エラー: ${window.escapeHtmlV73(e.message || String(e))}</div>`;
       }
     };
 
@@ -5262,7 +5952,47 @@
     //   initApp（ログイン成功時）だけでなく、ページを開いた時点で必ず素の状態から始める。
     window.addEventListener('load', function () {
       try { closeOtherOverlays_(null); updateBodyScrollLock_(); } catch (e) { /* 定義前でも起動は止めない */ }
+      try { addScreenNav_(); } catch (e) { console.warn('戻る・TOP を足せませんでした:', e); }
     });
+
+    // ============================================================
+    // v88.16: 画面の上の帯に「← ひとつ前に戻る」「↑ TOP」（帯は本文を送っても動かない＝いつも同じ所で押せる）
+    //   ひとつ前＝その画面を閉じて、下に重なっている画面へ戻る（前からある帯の左端の釦。閉じ方は変えない）。
+    //   TOP＝その画面の本文（送れる枠）をいちばん上へ。小さな窓（印刷の設定・送り先・写真・配信の編集）は ✕ のまま
+    // ============================================================
+    const NAV_SCREENS_ = ['sub-screen', 'map-screen', 'dash-screen', 'hq-admin-screen', 'help-screen', 'manual-screen',
+      'shop-select-screen', 'instore-screen', 'hq-meetings-screen', 'knowledge-screen', 'users-screen',
+      'store-meeting-modal', 'aggregated-detail-modal', 'report-detail-modal'];
+    function addScreenNav_() {
+      NAV_SCREENS_.forEach(function (id) {
+        const scr = document.getElementById(id);
+        if (!scr || scr.querySelector('.sm-nav')) return;
+        const bar = scr.firstElementChild;                    // 上の帯
+        const back = bar && bar.querySelector('button');      // 前からある帯の左端の釦（閉じる）
+        if (!back) return;
+        const ink = /text-white/.test(back.className + ' ' + bar.className) ? 'text-white' : 'text-slate-700';
+        const nav = el_('nav', 'sm-nav'); nav.setAttribute('aria-label', '戻る');
+        back.parentNode.insertBefore(nav, back);
+        back.className = 'sm-nav-btn sm-nav-back ' + ink;
+        back.textContent = '';
+        back.appendChild(el_('span', '', '← '));
+        back.appendChild(el_('span', 'sm-nav-back-long', 'ひとつ前に'));
+        back.appendChild(document.createTextNode('戻る'));
+        back.setAttribute('aria-label', 'ひとつ前に戻る');
+        back.title = 'この画面を閉じて、ひとつ前の画面に戻ります';
+        nav.appendChild(back);
+        const top = el_('button', 'sm-nav-btn sm-nav-top ' + ink, '↑ TOP'); top.type = 'button';
+        top.setAttribute('aria-label', 'TOP（いちばん上へ）');
+        top.title = 'この画面の、いちばん上へ';
+        top.addEventListener('click', function () { scrollScreenTop_(scr); });
+        nav.appendChild(top);
+      });
+    }
+    /** その画面の中で送られている枠を、全部いちばん上へ */
+    function scrollScreenTop_(scr) {
+      if (scr.scrollTop) scr.scrollTop = 0;
+      scr.querySelectorAll('.overflow-y-auto, .overflow-auto, [id$="-body"], #manual-screen-scroll').forEach(function (n) { if (n.scrollTop) n.scrollTop = 0; });
+    }
 
     // v2.x: OAuth2 ボタン配線 + サイレント自動ログイン
     // v75.0(④): ①端末保存トークンで即復帰 → ②GIS サイレント（1回リトライ付き）の順で試行
@@ -5527,7 +6257,7 @@
     };
 
     // v76.2: 画面に表示するバージョン。リリースのたびにここを上げる
-    const APP_VERSION = 'v88.15';
+    const APP_VERSION = 'v88.16';
 
     // v79.1: このフロントが正しく動くために必要なサーバー（GAS）の最低版数。
     //   サーバー側に関数を足したら、その版数をここに書く。古ければ画面で警告する。
@@ -5756,7 +6486,7 @@
     //   重ねる画面は osechi-screen（階層1）・osechi-sub（階層2）・osechi-dialog（階層4）。戻る操作はこの表の規則のまま閉じる。
     // ============================================================
     const OSECHI_API_URL = 'https://script.google.com/macros/s/AKfycbxRU2wxPUO2B9c-t8FM5HEmsEgbpOBtiaDq4kCzpTJeh_DD9mhU-y-OIGHgoC8u_4E/exec';
-    const OSECHI_JS_VERSION = 'osechi-ui-2026-11-26b';   // osechi.js の OSECHI_UI_BUILD と同じ値（古い osechi.js を端末に残さない）
+    const OSECHI_JS_VERSION = 'osechi-ui-2026-12-04a';   // osechi.js の OSECHI_UI_BUILD と同じ値（古い osechi.js を端末に残さない）
     var _osechiProfile = null;
     var _osechiLoading = null;
     var _osechiResumeTried = false;
@@ -6040,13 +6770,14 @@
     /** ① 本日の店内メモと、まとめの状態を読み込む */
     window.loadStoreBoard = async function (silent) {
       const list = document.getElementById('instore-memo-list');
-      if (!silent) list.innerHTML = '<div class="p-6 text-center text-slate-400 text-xs">読み込み中…</div>';
+      if (!silent) waitIn_(list, '店内の記録を読み込んでいます…');   // v88.16: 裏で読み直すとき（silent）は出さない
       try {
         applyStoreBoard_(await runGasTask('getStoreBoard'));
       } catch (e) {
         // v78.0: 読み込めなかったことを件数の欄にも出す。0件と区別がつかないと原因を追えない
         const cnt = document.getElementById('instore-memo-count');
         if (cnt) cnt.innerText = '取得できません';
+        if (failIn_(list, e, '店内の記録を読み込めませんでした', function () { window.loadStoreBoard(false); })) return;
         list.innerHTML = '<div class="p-6 text-center text-red-500 text-xs">読み込みエラー: ' +
           window.escapeHtmlV73(e.message || String(e)) +
           '<br><button onclick="window.loadStoreBoard(false)" class="mt-3 px-4 py-2 rounded-lg bg-slate-100 text-slate-700 font-bold">もう一度読み込む</button></div>';
@@ -6067,7 +6798,13 @@
       box.classList.remove('hidden');
       if (label) label.innerText = '閉じる';
       if (_storeHistoryLoaded) return;
-      box.innerHTML = '<div class="p-4 text-center text-slate-400 text-xs">読み込み中…</div>';
+      await loadStoreHistory_();
+    };
+
+    /** v88.16: これまでのまとめを読む（0.3 秒を超えたらハチ・やり直せば直る失敗は「もう一度」） */
+    async function loadStoreHistory_() {
+      const box = document.getElementById('instore-history');
+      waitIn_(box, 'これまでのまとめを読み込んでいます…');
       try {
         const all = await runGasTask('getStoreMeetings');
         const esc = window.escapeHtmlV73;
@@ -6087,6 +6824,7 @@
           : '<div class="p-4 text-center text-slate-400 text-xs bg-slate-50 rounded-lg border border-slate-200">今月のまとめはまだありません。</div>';
         _storeHistoryLoaded = true;
       } catch (e) {
+        if (failIn_(box, e, 'これまでのまとめを読み込めませんでした', loadStoreHistory_)) return;
         box.innerHTML = '<div class="p-4 text-center text-red-500 text-xs">読み込みエラー: ' +
           window.escapeHtmlV73(e.message || String(e)) + '</div>';
       }
@@ -6157,19 +6895,24 @@
       const modal = document.getElementById('store-meeting-modal');
       const body = document.getElementById('sm-body');
       modal.classList.remove('hidden');
-      body.innerHTML = '<div class="p-8 text-center text-slate-400 text-sm">読み込み中…</div>';
       document.getElementById('sm-footer').innerHTML = '';
-      try {
-        _currentMeeting = await runGasTask('getStoreMeetingDetail', { docId: docId });
-        _isEditingMeeting = false;
-        renderStoreMeeting_();
-      } catch (e) {
-        body.innerHTML = '<div class="p-8 text-center text-red-500 text-sm">エラー: ' +
-          window.escapeHtmlV73(e.message || String(e)) + '</div>';
-        // 読み込みに失敗しても必ず閉じられるようにする（フッターが空だと操作不能に見えるため）
-        document.getElementById('sm-footer').innerHTML =
-          '<button onclick="window.closeStoreMeeting()" class="flex-1 py-3 bg-slate-200 text-slate-700 rounded-lg font-bold text-sm">閉じる</button>';
-      }
+      const load = async function () {
+        waitIn_(body, 'ミーティング資料を読み込んでいます…');   // v88.16: 0.3 秒を超えたら真ん中にハチ
+        try {
+          _currentMeeting = await runGasTask('getStoreMeetingDetail', { docId: docId });
+          _isEditingMeeting = false;
+          renderStoreMeeting_();
+        } catch (e) {
+          if (!failIn_(body, e, 'ミーティング資料を読み込めませんでした', load)) {
+            body.innerHTML = '<div class="p-8 text-center text-red-500 text-sm">エラー: ' +
+              window.escapeHtmlV73(e.message || String(e)) + '</div>';
+          }
+          // 読み込みに失敗しても必ず閉じられるようにする（フッターが空だと操作不能に見えるため）
+          document.getElementById('sm-footer').innerHTML =
+            '<button onclick="window.closeStoreMeeting()" class="flex-1 py-3 bg-slate-200 text-slate-700 rounded-lg font-bold text-sm">閉じる</button>';
+        }
+      };
+      await load();
     };
 
     window.closeStoreMeeting = function () {
@@ -6416,12 +7159,13 @@
 
     window.loadUsers = async function () {
       const body = document.getElementById('users-body');
-      body.innerHTML = '<div class="p-8 text-center text-slate-400 text-sm">読み込み中…</div>';
+      waitIn_(body, '利用者の一覧を読み込んでいます…');   // v88.16: 0.3 秒を超えたら真ん中にハチ
       try {
         _usersData = await runGasTask('listUsers');
         window.renderUsers();
       } catch (e) {
         _usersData = null;
+        if (failIn_(body, e, '利用者の一覧を読み込めませんでした', window.loadUsers)) return;
         body.innerHTML = '<div class="p-8 text-center text-red-500 text-sm">読み込みエラー: ' +
           window.escapeHtmlV73(e.message || String(e)) +
           '<br><button onclick="window.loadUsers()" class="mt-3 px-4 py-2 rounded-lg bg-slate-100 text-slate-700 font-bold">もう一度読み込む</button></div>';
@@ -6588,7 +7332,7 @@
     window.loadKnowledge = async function () {
       const body = document.getElementById('kn-body');
       const kw = (document.getElementById('kn-keyword').value || '').trim();
-      body.innerHTML = '<div class="p-8 text-center text-slate-400 text-sm">読み込み中…</div>';
+      waitIn_(body, 'ナレッジを読み込んでいます…');   // v88.16: 0.3 秒を超えたら真ん中にハチ
       try {
         const list = await runGasTask('getKnowledgeMeetings', { keyword: kw });
         const esc = window.escapeHtmlV73;
@@ -6628,6 +7372,7 @@
             '</div></button>';
         }).join('');
       } catch (e) {
+        if (failIn_(body, e, 'ナレッジを読み込めませんでした', window.loadKnowledge)) return;
         body.innerHTML = '<div class="p-8 text-center text-red-500 text-sm">読み込みエラー: ' +
           window.escapeHtmlV73(e.message || String(e)) +
           '<br><button onclick="window.loadKnowledge()" class="mt-3 px-4 py-2 rounded-lg bg-slate-100 text-slate-700 font-bold">もう一度読み込む</button></div>';
@@ -6816,9 +7561,7 @@
       //   「別の経路で取り直す」仕組み（onReportImageError）が消えてしまうため
       const imgs = Array.prototype.slice.call(root.querySelectorAll('img'));
       if (imgs.length > 0) {
-        document.getElementById('loading-msg').innerText = '印刷の準備中…';
-        const overlay = document.getElementById('loading-overlay');
-        overlay.style.opacity = '1'; overlay.style.display = 'flex';
+        loadShow_('印刷の準備中…');   // v88.16: 画面の幕（紙には出ない＝@media print で隠す）
         await photoWait;
         // 実体が入ってから描画が終わるのを待つ
         await Promise.all(Array.prototype.slice.call(root.querySelectorAll('img')).map(img =>
@@ -6829,8 +7572,7 @@
                 img.addEventListener('error', r, { once: true });
                 setTimeout(r, 8000);
               })));
-        overlay.style.opacity = '0';
-        setTimeout(() => { overlay.style.display = 'none'; }, 200);
+        loadHide_();
       }
       setTimeout(() => window.print(), 100);
     };
@@ -6910,11 +7652,11 @@
 
     window.loadHqMeetings = async function () {
       const body = document.getElementById('hqm-body');
-      body.innerHTML = '<div class="p-8 text-center text-slate-400 text-sm">読み込み中…</div>';
+      waitIn_(body, '届いた報告を読み込んでいます…');   // v88.16: 0.3 秒を超えたら真ん中にハチ
       const dateKey = dateInputToKey_(document.getElementById('hqm-date').value);
       try {
         const results = await Promise.all([
-          runGasTask('getStoreMeetings').catch(() => []),
+          runGasTask('getStoreMeetings').catch((e) => { if (isRetryable_(e)) throw e; return []; }),   // v88.16: 通信の失敗は「もう一度」（黙って 0 件にしない）
           runGasTask('getMeetingHighlights', { dateStr: dateKey }).catch(() => null)
         ]);
         const all = Array.isArray(results[0]) ? results[0] : [];
@@ -6957,6 +7699,7 @@
           '<div class="text-xs font-bold text-slate-500 pt-3 pb-1">提出された報告（' + list.length + '）' +
           (dateKey ? '　※ ' + esc(document.getElementById('hqm-date').value) + ' のみ' : '　※ すべての日付') + '</div>' + rows;
       } catch (e) {
+        if (failIn_(body, e, '届いた報告を読み込めませんでした', window.loadHqMeetings)) return;
         body.innerHTML = '<div class="p-8 text-center text-red-500 text-sm">読み込みエラー: ' +
           window.escapeHtmlV73(e.message || String(e)) + '</div>';
       }
