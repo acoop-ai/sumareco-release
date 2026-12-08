@@ -57,7 +57,7 @@
   'use strict';
 
   // ===== 版・定数 =====
-  var OSECHI_UI_BUILD = 'osechi-ui-2026-12-04a';
+  var OSECHI_UI_BUILD = 'osechi-ui-2026-12-07a';
   var SESSION_KEY = 'osechi_session_v1';        // sessionStorage（このタブだけ・閉じれば消える）
   var LAST_DONE_KEY = 'osechi_last_done_v1';    // sessionStorage（直前の受付番号だけ）
   var DRAFT_DB = 'osechi_drafts_v1';            // IndexedDB（作りかけ・12時間）
@@ -132,7 +132,9 @@
     listChanges: { timeoutMs: 60000, retryNetwork: true },
     confirmChange: { timeoutMs: 30000, retryNetwork: true },
     // 申込書ごとの、まとめて取消（本部だけ・2026-11-01）: submissionId で何回送っても1回（注文ごとに窓口が見分ける）。50件で数秒＝待ちを長めに
-    cancelOrders: { timeoutMs: 120000, retryNetwork: true }
+    cancelOrders: { timeoutMs: 120000, retryNetwork: true },
+    // 未払いの予約（§30・2026-12-07）: 支払い済みにする／未払いに戻す。submissionId で何回送っても1回（同じ状態なら書かない）＝通信の失敗で1回送り直してよい
+    setPaid: { timeoutMs: 30000, retryNetwork: true }
   };
   var BULK_CANCEL_MAX = 50;   // 本部がまとめて取り消せる件数（1回の操作で・窓口の BULK_CANCEL_MAX_ と同じ）
   var DEFAULT_ACTION_OPTS = { timeoutMs: 30000, retryNetwork: false };
@@ -147,7 +149,7 @@
     exportReport: '報告用 Excel', exportCsv: 'CSV', exportProduction: '店内受注品一覧 Excel', exportAllOrders: '全店の注文 Excel', logPrint: '印刷の記録',
     adminStatus: '管理の件数', adminExportNow: '管理の転記',
     setItemStatus: '商品を止める・戻す', setAcceptPause: '受付を止める・再開', listChanges: '確定後の変更を読む', confirmChange: '変更を確認した',
-    cancelOrders: 'まとめて取り消す'
+    cancelOrders: 'まとめて取り消す', setPaid: '支払い済みにする・戻す'
   };
   // 返事の ms の部分の呼び名（窓口の中の内訳）
   var MS_PART_LABELS = { auth: 'ログインの確かめ', session: 'スマレコへの問い合わせ', cfg: '設定', read: '注文を読む', build: '表を作る', lock: '順番待ち', write: '書く', metrics: '計測', audit: '記録', changes: '確定後の変更を探す' };
@@ -396,6 +398,8 @@
     out.closingRows = cleanClosingRows(c.closingRows);
     out.acceptedOnMin = parseAcceptedInput(c.acceptedOnMin, '') || parseAcceptedInput(str(out.season.start).slice(0, 10), '');
     out.serverNow = /^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}$/.test(str(c.serverNow)) ? str(c.serverNow) : '';
+    // 未払いの予約（§30）: 種類（ネットスーパー／お取り置き）。前の版の窓口には無い＝null（印を付けさせない・送らない）
+    out.unpaid = EventUnpaid.cleanConfig(c.unpaid);
     return out;
   }
   function cleanDates(arr) {
@@ -450,11 +454,71 @@
   }
   function statusOf(idx, no) { var it = idx && idx.byNo[no]; return it ? it.status : 'normal'; }
 
+  // ===== イベント共通の部品: 未払いの予約（ネットスーパー／お取り置き・SPEC §30・2026-12-07 PO） =====
+  //   窓口の EventUnpaid.gs と対。いま使うのはおせちだけ。2つめのイベント（恵方巻など）が使うときに、正を _共通 へ移して写しの道具で入れる（共通の部品の決まり）。
+  //   持つのは決まりと字だけ（画面の状態 S に触らない）。種類は窓口の設定（getConfig の unpaid.kinds）から読む＝画面で決め打ちしない。
+  //   状態: 未払い＝種類あり・支払い済みでない／支払い済み＝種類あり・paid／普通の注文＝種類なし（列の無い前からの注文も）。
+  //   使う共通の道具（どのイベントの画面にもある）: str・cleanText。受注状況（osechi_list.js）へは host.unpaid で渡す
+  var EventUnpaid = Object.freeze((function () {
+    var NONE = Object.freeze({ unpaid: '', paid: false, paidAt: '' });
+    /** 窓口の設定 → { kinds } | null（null＝この窓口は未払いの予約を受けない＝印を付けさせない） */
+    function cleanConfig(u) {
+      if (!u || typeof u !== 'object' || !Array.isArray(u.kinds)) return null;
+      var kinds = [];
+      u.kinds.slice(0, 6).forEach(function (k) { var s = cleanText(k, 20); if (s && kinds.indexOf(s) < 0) kinds.push(s); });
+      return kinds.length ? { kinds: kinds } : null;
+    }
+    /** 注文の中身 → { unpaid（種類・''）, paid, paidAt（'yyyy/MM/dd HH:mm'・''） } */
+    function ofOrder(o) {
+      var kind = cleanText(o && o.unpaid, 20);
+      if (!kind) return NONE;
+      var m = str(o.paidAt).match(/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}/);
+      return { unpaid: kind, paid: o.paid === true, paidAt: o.paid === true && m ? m[0] : '' };
+    }
+    /** 'yyyy/MM/dd HH:mm' → 'M/D HH:mm'（読めなければ ''） */
+    function atShort(s) { var m = str(s).match(/^\d{4}\/(\d{2})\/(\d{2}) (\d{2}):(\d{2})/); return m ? (+m[1]) + '/' + (+m[2]) + ' ' + m[3] + ':' + m[4] : ''; }
+    /** 印の字: 「未払い（ネットスーパー）」「支払い済み（お取り置き）」。普通の注文は '' */
+    function markText(u) { return u && u.unpaid ? (u.paid ? '支払い済み' : '未払い') + '（' + u.unpaid + '）' : ''; }
+    /** 送る値: 種類の文字・''（普通の注文）・undefined（窓口が受けない＝欄ごと送らない・窓口は今の値のまま） */
+    function sendValue(on, kind, cfg) {
+      if (!cfg) return undefined;
+      return on && cfg.kinds.indexOf(kind) >= 0 ? kind : '';
+    }
+    /** 送る前の確かめ: ''＝送れる／'kind'＝種類を選んでいない／'closed'＝窓口が受けない（黙って普通の注文にしない） */
+    function problem(on, kind, cfg) {
+      if (!on) return '';
+      if (!cfg) return 'closed';
+      return cfg.kinds.indexOf(kind) >= 0 ? '' : 'kind';
+    }
+    /** 直したあとの状態（窓口の unpaidRowCells_ と同じ決まり）: 外す→支払いも消える／前は普通→未払い／種類だけ変える→支払いはそのまま。sent が undefined＝今のまま */
+    function afterEdit(prev, sent) {
+      prev = prev || NONE;
+      if (sent === undefined || sent === null) return prev;
+      if (!sent) return NONE;
+      if (!prev.unpaid) return { unpaid: sent, paid: false, paidAt: '' };
+      return { unpaid: sent, paid: prev.paid, paidAt: prev.paidAt };
+    }
+    /** 数える: { unpaid（まだ払っていない）, paid, byKind:{種類: まだ払っていない数} }。byKind は元の型の無い箱（種類の字が __proto__ などでも、ほかの物に響かない） */
+    function count(list) {
+      var out = { unpaid: 0, paid: 0, byKind: Object.create(null) };
+      (list || []).forEach(function (u) {
+        if (!u || !u.unpaid) return;
+        if (u.paid) { out.paid++; return; }
+        out.unpaid++;
+        out.byKind[u.unpaid] = (out.byKind[u.unpaid] || 0) + 1;
+      });
+      return out;
+    }
+    return { NONE: NONE, cleanConfig: cleanConfig, ofOrder: ofOrder, atShort: atShort, markText: markText, sendValue: sendValue, problem: problem, afterEdit: afterEdit, count: count };
+  })());
+
   // ---- 入力の形（作りかけにも、送る注文にも使う） ----
   //   items[no]     = { storeQty, deliveryQty }（文字のまま。送るときに数にする）
   //   dateItems[no] = { sel: { '12/30': '2', '1/2': '' }（選んだお渡し日 → その日の個数）, hint: '3'（用紙の個数・日付が読めなかったとき。送らない） }
   function emptyForm(idx) {
-    var f = { store: '', pickupTime: '', receptionist: '', acceptedOn: '', acceptedState: 'none', acceptedRead: '', receiver: emptyParty(), requester: emptyParty(), items: {}, dateItems: {} };
+    // unpaidOn・unpaidKind＝未払いの予約（§30）の印と種類（読み取りでは決めない＝人が入れる）
+    var f = { store: '', pickupTime: '', receptionist: '', acceptedOn: '', acceptedState: 'none', acceptedRead: '', receiver: emptyParty(), requester: emptyParty(), items: {}, dateItems: {},
+      unpaidOn: false, unpaidKind: '' };
     idx.methodNos.forEach(function (no) { f.items[no] = { storeQty: '', deliveryQty: '' }; });
     idx.dateNos.forEach(function (no) { f.dateItems[no] = { sel: {}, hint: '' }; });
     return f;
@@ -653,6 +717,9 @@
     form.acceptedState = form.acceptedOn ? 'set' : 'none';
     form.receiver = cleanParty(o.receiver, true);
     form.requester = cleanParty(o.requester, true);
+    var up = EventUnpaid.ofOrder(o);   // 未払いの予約（§30）: 窓口にある印と種類
+    form.unpaidOn = !!up.unpaid;
+    form.unpaidKind = up.unpaid;
     (Array.isArray(o.items) ? o.items : []).slice(0, 80).forEach(function (it) {
       var no = toInt(it && it.no);
       if (!form.items[no]) return;
@@ -698,6 +765,8 @@
     else { var c0 = acceptedFromRead('', df.acceptedRead, cfg || {}); form.acceptedOn = dAcc || c0.acceptedOn; form.acceptedState = 'candidate'; form.acceptedRead = c0.acceptedRead; }
     form.receiver = cleanParty(df.receiver, true);
     form.requester = cleanParty(df.requester, true);
+    form.unpaidOn = df.unpaidOn === true;                // 未払いの予約（§30）。前の版の作りかけには無い＝普通の注文
+    form.unpaidKind = cleanText(df.unpaidKind, 20);      // 種類は送る前に、窓口の設定の種類か確かめ直す
     idx.methodNos.forEach(function (no) {
       var it = df.items && df.items[no];
       if (!it) return;
@@ -983,6 +1052,9 @@
     // 受付日（追補 v12）: 空なら欄ごと送らない（前からの注文を直すとき＝窓口は今の値のまま。新しい注文は送る前に画面が止める・窓口も断る）
     var acc = parseAcceptedInput(form.acceptedOn, '');
     if (acc) o.acceptedOn = acc;
+    // 未払いの予約（§30）: 種類か ''（普通の注文）。窓口が受けない（前の版）ときは欄ごと送らない（窓口は今の値のまま）
+    var uv = EventUnpaid.sendValue(form.unpaidOn, form.unpaidKind, env.unpaid || null);
+    if (uv !== undefined) o.unpaid = uv;
     return o;
   }
   /** 窓口の注意（flags.warnings: {code, message, item?}）。文字と種類と番号だけを取り出す（同じ文は1つ） */
@@ -1772,6 +1844,20 @@
     '.osechi-dnone b{font-size:19px;font-weight:900}',
     '.osechi-dpending{margin-top:22px;padding:6px 10px;border-radius:12px;border:2px solid #d9a400;background:#fff7d6;font-size:16px;font-weight:800;color:#5c4400}',
     '.osechi-sum{font-size:16px;font-weight:800;color:#3d2a20;margin:0 0 6px;text-align:center}',
+    // 未払いで予約（§30・2026-12-07）: 送信のすぐ上の1段。印を入れると赤い枠と種類の釦（文字の幅・高さ 44px）
+    '.osechi-unpaid{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:0 0 8px;padding:2px 10px;border:2px dashed #d9b8b8;border-radius:10px;background:#fff}',
+    '.osechi-unpaid-on{border-style:solid;border-color:#c62828;background:#fff5f5}',
+    '.osechi-unpaid-cb{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:16px;font-weight:800;color:#3d2a20;cursor:pointer}',
+    '.osechi-unpaid-cb input{width:24px;height:24px;margin:0;accent-color:#c62828;cursor:pointer}',
+    '.osechi-unpaid-cb input:disabled{cursor:default}.osechi-unpaid-cb input:disabled+span{color:#6b7280}',
+    '.osechi-unpaid-kinds{display:flex;flex-wrap:wrap;gap:6px}',
+    '.osechi-unpaid-kind{flex:0 0 auto;min-height:44px;padding:4px 14px;border-radius:10px;border:2px solid #cdbfae;background:#fff;color:#3d2a20;font:inherit;font-size:15px;font-weight:800;cursor:pointer}',
+    '.osechi-unpaid-kind[aria-pressed="true"]{background:#c62828;border-color:#c62828;color:#fff}',
+    '.osechi-unpaid-note{flex:1 1 100%;font-size:13px;font-weight:700;color:#5a1019;padding:0 0 4px}',
+    '.osechi-unpaid[data-state="need"] .osechi-unpaid-note{color:#b71c1c}',
+    '.osechi-unpaid-mark{display:inline-block;font-size:13px;font-weight:900;border-radius:8px;padding:1px 7px;background:#c62828;color:#fff;white-space:nowrap;line-height:1.5}',
+    '.osechi-unpaid-mark[data-state="paid"]{background:#fff;color:#1f4e9a;border:1.5px solid #1f4e9a;padding:0 6px}',
+    '.osechi-unpaid-done{margin:8px 0;padding:8px 10px;border:2px solid #c62828;border-radius:10px;background:#fff5f5;font-size:14px;font-weight:700;color:#3d2a20}',
     '.osechi-views{display:flex;gap:6px;padding:6px 10px;background:#f3e7d6;border-bottom:2px solid #e2cfb4}',
     '.osechi-views>.osechi-btn{min-height:48px;font-size:17px}',
     '.osechi-views>.osechi-btn[aria-current="page"]{background:#8f1d2c;color:#fff;border-color:#6e1521}',
@@ -2179,6 +2265,8 @@
       cancelOrder: cancelOrderDirect, cancelOrders: cancelOrdersBulk,
       // 確定後の変更（本部だけ・2026-11-01）: 受注状況（openList）で受け取った一覧を置く・帯を作る・一覧を開く（店・〆で絞る）
       setChanges: setChanges, changes: function () { changeCount(); return CHG.data; }, changeBand: changeBand, openChanges: openChangeList,
+      // 未払いの予約（§30・2026-12-07）: イベント共通の決まりと字（印・数える・直したあとの状態）。支払いの釦は api('setPaid') の1本
+      unpaid: EventUnpaid,
       util: { str: str, cleanText: cleanText, toInt: toInt, nfkc: nfkc, isDefinitive: isDefinitive, makeSubmissionId: makeSubmissionId }
     };
   }
@@ -2947,7 +3035,7 @@
       key: draftKey(S.me.email), v: 1, email: S.me.email,
       createdAt: S.draftCreatedAt || Date.now(), savedAt: Date.now(),
       form: { pickupTime: f.pickupTime, receptionist: f.receptionist, acceptedOn: f.acceptedOn, acceptedState: f.acceptedState, acceptedRead: f.acceptedRead,
-        receiver: f.receiver, requester: f.requester, items: f.items, dateItems: f.dateItems },
+        receiver: f.receiver, requester: f.requester, items: f.items, dateItems: f.dateItems, unpaidOn: !!f.unpaidOn, unpaidKind: f.unpaidKind || '' },
       ocrStoreName: S.ocrStoreName, flags: S.flags, edited: Object.keys(S.edited), hasOcr: !!S.hasOcr,
       pending: S.pending ? { submissionId: S.pending.submissionId, fingerprint: S.pending.fingerprint, replaceOrderId: S.pending.replaceOrderId || '', replaceVersion: S.pending.replaceVersion || 0 } : null
     };
@@ -3059,8 +3147,9 @@
     S.els.submitBtn = submit;
     S.els.submitNote = msg;
     S.els.sumLine = sum;
+    S.els.unpaidBox = unpaidBox();   // 未払いで予約（§30）: 送信のすぐ上（送る前に必ず目に入る所）
     setFooter([
-      sum, msg, submit,
+      S.els.unpaidBox, sum, msg, submit,
       S.edit ? h('div', { 'class': 'osechi-btn-row' }, [
         h('button', { type: 'button', 'class': 'osechi-btn osechi-btn-secondary', 'data-act': 'edit-back', text: '直さずに戻る', on: { click: function () { if (!isBusy()) leaveEdit(false); } } }),
         h('button', { type: 'button', 'class': 'osechi-btn osechi-btn-danger', 'data-act': 'cancel-order', text: 'この注文を取り消す', on: { click: onCancelOrder } })
@@ -3669,8 +3758,10 @@
     var b = S.els && S.els.submitBtn;
     if (!b) return;
     var needStore = !isStoreRole() && !S.form.store;
-    b.setAttribute('aria-disabled', needStore ? 'true' : 'false');
-    if (S.els.submitNote) S.els.submitNote.textContent = needStore ? '↑ いちばん下の「店舗名」で店を選ぶと送れます（本部は毎回選びます）' : '';
+    var up = EventUnpaid.problem(S.form.unpaidOn, S.form.unpaidKind, S.cfg && S.cfg.unpaid);   // 未払いで予約（§30）: 種類が無い・窓口が受けない
+    b.setAttribute('aria-disabled', (needStore || up) ? 'true' : 'false');
+    if (S.els.submitNote) S.els.submitNote.textContent = needStore ? '↑ いちばん下の「店舗名」で店を選ぶと送れます（本部は毎回選びます）'
+      : up === 'kind' ? '↑ 未払いの種類を選ぶと送れます' : up === 'closed' ? '↑ 未払いの予約を受けられません（印を外すと送れます）' : '';
   }
   async function onSwap() {
     if (isBusy()) return;
@@ -3722,6 +3813,81 @@
   }
   function note(text) { if (S.els && S.els.submitNote) S.els.submitNote.textContent = text; }
 
+  // ===== 未払いで予約（§30・2026-12-07 PO）: 入力・直す画面の下の操作（送信のすぐ上） =====
+  //   □ 未払いで予約 → 入れると種類（窓口の設定の種類＝ネットスーパー／お取り置き）を選ぶ。選ぶまで送れない（黙って普通の注文にしない）。
+  //   窓口が古い（設定に unpaid が無い）ときは押せない（案内1行）。直す画面: 支払い済みの注文で印を外すと、支払いの記録も消える（送る前に確かめる）
+  function unpaidBox() {
+    var cfg = S.cfg && S.cfg.unpaid, f = S.form, on = !!f.unpaidOn;
+    var orig = S.edit ? S.edit.unpaid : null;   // 直している注文の、窓口にある状態
+    var ok = !!cfg && cfg.kinds.indexOf(f.unpaidKind) >= 0;
+    var cb = h('input', { type: 'checkbox', id: 'osechi-unpaid-cb', 'data-act': 'unpaid-toggle' });
+    cb.checked = on;
+    cb.disabled = !cfg && !on;   // 窓口が受けない: 付けられない（付いた作りかけなら外せる）
+    cb.addEventListener('change', function () { onUnpaidToggle(cb.checked); });
+    var kids = [h('label', { 'class': 'osechi-unpaid-cb', 'for': 'osechi-unpaid-cb' }, [cb, h('span', { text: '未払いで予約' })])];
+    if (on && cfg) {
+      kids.push(h('div', { 'class': 'osechi-unpaid-kinds', role: 'group', 'aria-label': '未払いの種類' }, cfg.kinds.map(function (k) {
+        return h('button', { type: 'button', 'class': 'osechi-unpaid-kind', 'data-act': 'unpaid-kind', 'data-kind': k, 'aria-pressed': f.unpaidKind === k ? 'true' : 'false', text: k,
+          on: { click: function () { onUnpaidKind(k); } } });
+      })));
+    }
+    var t = '';
+    if (!cfg) t = on ? 'いまの窓口は、未払いの予約を受けられません。印を外して送るか、本部へお知らせください。' : '未払いの予約は準備中です（窓口の更新を待っています）。';
+    else if (on && !ok) t = '種類を選ぶと送れます';
+    else if (on && orig && orig.paid) t = '支払い済み ' + EventUnpaid.atShort(orig.paidAt) + '（種類を変えても支払い済みのまま）';
+    else if (!on && orig && orig.unpaid) t = orig.paid ? '印を外すと、支払い済みの記録も消えます（普通の注文になります）' : '印を外すと、普通の注文になります';
+    else if (on) t = 'お支払いのあと、受注状況の「申込書ごと」で「支払い済みにする」を押します';
+    if (t) kids.push(h('div', { 'class': 'osechi-unpaid-note', 'data-step': 'unpaid-note', text: t }));
+    return h('div', { 'class': 'osechi-unpaid' + (on ? ' osechi-unpaid-on' : ''), 'data-step': 'unpaid', 'data-state': on ? (ok ? 'set' : 'need') : 'off' }, kids);
+  }
+  /** 箱だけを描き直す（下の操作のほかの所・入力はそのまま）。sel＝描き直したあとに置く手の場所 */
+  function redrawUnpaidBox(sel) {
+    var old = S.els && S.els.unpaidBox;
+    if (!old || !old.parentNode) return;
+    var nb = unpaidBox();
+    old.parentNode.replaceChild(nb, old);
+    S.els.unpaidBox = nb;
+    var t = sel ? nb.querySelector(sel) : null;
+    if (t && !t.disabled) { try { t.focus({ preventScroll: true }); } catch (e) { t.focus(); } }
+  }
+  function onUnpaidToggle(on) {
+    if (!S.form || S.phase !== 'review' || isBusy()) { redrawUnpaidBox(); return; }   // 送っている間は変えない
+    S.form.unpaidOn = !!on;   // 外しても種類は覚えておく（付け直したとき同じ種類。送るのは印のあるときだけ）
+    redrawUnpaidBox(on ? '[data-act="unpaid-kind"][aria-pressed="true"],[data-act="unpaid-kind"]' : '[data-act="unpaid-toggle"]');
+    updateSubmitState();
+    scheduleSave();
+  }
+  function onUnpaidKind(k) {
+    if (!S.form || S.phase !== 'review' || isBusy()) return;
+    S.form.unpaidKind = k;
+    redrawUnpaidBox('[data-act="unpaid-kind"][data-kind="' + str(k).replace(/["\\]/g, '') + '"]');
+    updateSubmitState();
+    scheduleSave();
+  }
+  /** 送る前（新しい注文・直す）: 未払いで予約なのに種類が無い・窓口が受けない → 止める（黙って普通の注文にしない）。true＝進んでよい */
+  async function unpaidReady() {
+    var cfg = S.cfg && S.cfg.unpaid;
+    var p = EventUnpaid.problem(S.form.unpaidOn, S.form.unpaidKind, cfg);
+    if (!p) return true;
+    await ask({ tone: 'error', title: p === 'kind' ? '未払いの種類を選んでください' : '未払いの予約を受けられません',
+      message: p === 'kind' ? '「未払いで予約」に印があります。種類（' + cfg.kinds.join('・') + '）を選んでから送ってください。\n未払いでなければ、印を外してください。'
+        : 'いまの窓口は、未払いの予約を受けられません（準備中）。\n印を外して送るか、本部へお知らせください。',
+      buttons: [{ id: 'ok', label: 'OK（直す）', kind: 'primary' }], cancelId: 'ok' });
+    focusUnpaid();
+    return false;
+  }
+  function focusUnpaid() {
+    var box = S.els && S.els.unpaidBox;
+    if (!box || !box.isConnected) return;
+    box.classList.remove('osechi-flash');
+    void box.offsetWidth;
+    box.classList.add('osechi-flash');
+    var t = box.querySelector('[data-act="unpaid-kind"]') || box.querySelector('[data-act="unpaid-toggle"]');
+    if (t && !t.disabled) { try { t.focus({ preventScroll: true }); } catch (e) { t.focus(); } }
+  }
+  /** 窓口が「未払いの列が無い」で断った（§30-B: 黙って捨てない）。登録されていない＝送り直さない */
+  function isUnpaidRefusal(e) { return !!e && str(e.field) === 'order.unpaid'; }
+
   // ===== 似た注文の確認を先に済ませる（2026-10-31 段2.5） =====
   //   確認の画面で入力が落ち着いたら（0.9秒）、送る前の確かめ（checkOrder＝似た注文と、窓口の注意）を裏で始める。
   //   「この内容で送信」を押したとき、同じ中身の確かめがあれば、その返事を使う（まだ返っていなければ待つ）＝送信の前の往復（約1.5秒）が減る。
@@ -3737,7 +3903,7 @@
     var f;
     try { f = JSON.parse(JSON.stringify(S.form)); } catch (e) { return null; }
     applySameWordAutofill(f);   // 送るときと同じ直し（「同上」をご依頼主の値で埋める）を写しに当てる
-    var order = buildOrder(f, { idx: S.idx, role: S.me.role, store: S.me.store });
+    var order = buildOrder(f, { idx: S.idx, role: S.me.role, store: S.me.store, unpaid: S.cfg.unpaid });
     return (order.items.length || order.datedItems.length) ? order : null;
   }
   function schedulePrecheck() {
@@ -3786,6 +3952,8 @@
       await uiAlert('どの店の注文かを選んでください（いちばん下の「店舗名」）。\n本部の方は、送るたびに店を選びます。', 'store', '店を選んでください');
       return;
     }
+    if (!await unpaidReady()) return;   // 未払いで予約（§30）: 種類を選ぶまで送らない
+    if (!alive(seq)) return;
     // 店・店長: 注文書の店名が自店と違う → 送る前に1回だけ確かめる（PO 2026-10-29。「はい」で自店の注文として登録・この注文書では二度聞かない）
     if (isStoreRole() && !S.storeDiffOk) {
       var diff = paperStoreDiffers(S.flags && S.flags.paper, S.flags, S.me.store);
@@ -3837,7 +4005,7 @@
       needCallConfirmed = true;
     }
 
-    var order = buildOrder(S.form, { idx: S.idx, role: S.me.role, store: S.me.store });
+    var order = buildOrder(S.form, { idx: S.idx, role: S.me.role, store: S.me.store, unpaid: S.cfg.unpaid });
     var fp = fingerprint(order);
 
     // 前回の送信の結果が分からないまま:
@@ -4016,6 +4184,8 @@
     } catch (e) {
       endBusy(layer);
       if (!alive(seq)) return;
+      // 未払いの印を窓口が受けなかった（列が無い・種類が違う＝§30-B）: 登録されていない。次は新しい番号（印を外すか本部へ）
+      if (isUnpaidRefusal(e)) { S.pending = null; saveDraftNow(); await uiAlert(e.message, '', '未払いの印を付けられません'); focusUnpaid(); return; }
       // 窓口が「確かめてから」と返した（注意・空いている欄）。登録されていないので、確かめたら同じ番号で送り直す
       if (e.code === 'NEEDS_CONFIRM' || e.code === 'BAD_REQUEST') {
         var w = cleanWarnings(e.warnings), mi = cleanMissing(e.missing);
@@ -4054,7 +4224,10 @@
       storeMessage: cleanText(rflags.storeMessage, 200),
       // 後から入った受注（追補 v12）: 受付日が、もう報告した締めの期間に入った＝その〆の数に入れ、本部に知らせた
       late: (res && res.late && /^\d{4}\/\d{2}\/\d{2}$/.test(str(res.late.closing))) ? { closing: str(res.late.closing), report: cleanText(res.late.report, 12) } : null,
-      acceptedOn: parseAcceptedInput(order.acceptedOn, '')
+      acceptedOn: parseAcceptedInput(order.acceptedOn, ''),
+      // 未払いの予約（§30）: 窓口が保存した種類（返事に無い＝前の窓口・送り直しで前の結果が返った → 送った値。前の結果のときは分からない＝出さない）
+      unpaid: (res && typeof res.unpaid === 'string') ? cleanText(res.unpaid, 20) : (changedAfterAttempt ? '' : cleanText(order.unpaid, 20)),
+      unpaidOff: !changedAfterAttempt && order.unpaid !== undefined && !!res && typeof res.unpaid === 'string' && cleanText(res.unpaid, 20) !== order.unpaid
     };
     if (S.me) draftDelete(S.me.email);
     writeLastDone(result);
@@ -4237,7 +4410,8 @@
       orderId: cleanText(order.orderId, 40), version: toInt(order.version), store: cleanText(order.store, LIMITS.store),
       registeredAt: cleanText(order.registeredAt, 20), baseline: baselineOf(order), onDone: opts.onDone || null, stash: st, pending: null,
       origAccepted: parseAcceptedInput(order.acceptedOn, ''), legacyClosing: /^\d{4}\/\d{2}\/\d{2}$/.test(str(order.closingDate)) ? str(order.closingDate) : '',   // 受付日（追補 v12）
-      confirm: cleanConfirmRow(opts.confirm)   // その注文の締め日の行（確定の時刻・2026-11-01）。受注状況の一覧が渡す
+      confirm: cleanConfirmRow(opts.confirm),   // その注文の締め日の行（確定の時刻・2026-11-01）。受注状況の一覧が渡す
+      unpaid: EventUnpaid.ofOrder(order)        // 未払いの予約（§30）: 窓口にある印・支払い済みか（印を外すときの確かめ・一覧の行を直す）
     };
     openSub('注文を直す（受付番号 ' + S.edit.orderId + '）', [], { footer: true, onClose: function () { leaveEdit(false); } });
     S.els = Object.assign({}, st.els, { wrap: S.subEls.wrap, body: S.subEls.body, footer: S.subEls.footer, footerIn: S.subEls.footerIn });
@@ -4255,6 +4429,7 @@
     S.edit.store = cleanText(order.store, LIMITS.store) || S.edit.store;   // 読み直した注文の店（本部が店を変える確認の基準）
     S.edit.origAccepted = parseAcceptedInput(order.acceptedOn, '');   // 受付日（追補 v12）: 読み直した注文の受付日・締め日
     S.edit.legacyClosing = /^\d{4}\/\d{2}\/\d{2}$/.test(str(order.closingDate)) ? str(order.closingDate) : '';
+    S.edit.unpaid = EventUnpaid.ofOrder(order);   // 未払いの予約（§30）: 読み直した注文の印・支払い
     renderReview();
   }
   /**
@@ -4286,6 +4461,14 @@
       await uiAlert('この注文の店を選んでください（「店舗名」）。', 'store', '店を選んでください');
       return;
     }
+    if (!await unpaidReady()) return;   // 未払いで予約（§30）: 種類を選ぶまで送らない
+    if (!alive(seq) || S.edit !== E) return;
+    // 支払い済みの注文の印を外す → 支払いの記録も消える（戻すには、もう一度印を付けて「支払い済みにする」）。送る前に1回だけ確かめる
+    if (E.unpaid && E.unpaid.paid && !S.form.unpaidOn && S.cfg.unpaid) {
+      var unOk = await uiConfirm('この注文は支払い済み（' + E.unpaid.unpaid + '・' + EventUnpaid.atShort(E.unpaid.paidAt) + '）です。\n「未払いで予約」を外すと、支払い済みの記録も消えます（普通の注文になります）。\nよろしいですか？',
+        { yes: '外して送る', no: 'やめる', title: '未払いの印を外します', tone: 'error' });
+      if (!unOk || !alive(seq) || S.edit !== E) { if (S.edit === E) note('送るのをやめました（未払いの印はそのままです）。'); return; }
+    }
     if (!await confirmAfterClose(E, '変える')) { if (alive(seq)) note('送るのをやめました（本部が確定した注文は、直していません）。'); return; }
     if (!alive(seq) || S.edit !== E) return;
     if (!await confirmAcceptedOn(seq)) return;   // 承り日（追補 v12）: 範囲・消せない・もう報告した期間へ移る
@@ -4314,7 +4497,7 @@
         { yes: '店を変えて送る', no: 'やめる', title: '店を変えます', tone: 'error' });
       if (!mv || !alive(seq) || S.edit !== E) { if (S.edit === E) note('店を変えずに、送るのをやめました。'); return; }
     }
-    var order = buildOrder(S.form, { idx: S.idx, role: S.me.role, store: E.store });
+    var order = buildOrder(S.form, { idx: S.idx, role: S.me.role, store: E.store, unpaid: S.cfg.unpaid });
     var fp = fingerprint(order);
     // 1回の操作に1つの番号（通信が切れて送り直しても1回）。窓口の注意・空いている欄の確認のあとも同じ番号。
     //   ただし、結果の分からない修正のあとで中身を直したら、新しい番号（同じ番号だと、窓口は前の修正の結果を返し、いまの直しが黙って消える）。
@@ -4340,6 +4523,8 @@
       endBusy(layer);
       if (!alive(seq) || S.edit !== E) return;
       if (isAuthStop(e)) { showAuthStop(e); return; }
+      // 未払いの印を窓口が受けなかった（列が無い・種類が違う）: 直していない＝送り直さない。印を外すか本部へ（§30-B）
+      if (isUnpaidRefusal(e)) { E.pending = null; await uiAlert(e.message, '', '未払いの印を付けられません'); focusUnpaid(); return; }
       if (e.code === 'NEEDS_CONFIRM' || e.code === 'BAD_REQUEST') {
         var w = cleanWarnings(e.warnings), mi = cleanMissing(e.missing);
         if (w.length || mi.length) {
@@ -4388,8 +4573,11 @@
       return reloadAfterConflict(seq, E, true);
     }
     var v = toInt(res && res.version);
-    leaveEdit(true, '受付番号 ' + E.orderId + ' を直しました' + (v >= 1 ? '（版 ' + v + '）' : '') + '。',
-      { mode: 'update', orderId: E.orderId, version: v >= 1 ? v : 0, store: cleanText(res && res.store, LIMITS.store) || order.store, order: order });
+    // 未払いの予約（§30）: 窓口が保存した種類（返事に無い前の窓口は、送った値＝送っていなければ今のまま）。一覧はこれで行の印を直す
+    var savedUnpaid = (res && typeof res.unpaid === 'string') ? cleanText(res.unpaid, 20) : order.unpaid;
+    var unpaidOff = order.unpaid !== undefined && savedUnpaid !== order.unpaid;   // 送った印と、窓口が保存した印が違う（起きないはず＝黙らずに知らせる）
+    leaveEdit(true, '受付番号 ' + E.orderId + ' を直しました' + (v >= 1 ? '（版 ' + v + '）' : '') + '。' + (unpaidOff ? '未払いの印が、送った内容と違って保存されました。行の印を確かめてください。' : ''),
+      { mode: 'update', orderId: E.orderId, version: v >= 1 ? v : 0, store: cleanText(res && res.store, LIMITS.store) || order.store, order: order, unpaid: savedUnpaid });
   }
   /** ほかの人が先に直した（CONFLICT）・前の修正が届いていた → 知らせて、最新の内容を読み込み直す（直した所は消える） */
   async function reloadAfterConflict(seq, E, lostEarlier) {
@@ -4595,6 +4783,10 @@
       r.storeDiffers ? h('div', { 'class': 'osechi-warn', 'data-step': 'done-store-differs', text: '受付の店は「' + r.store + '」です（送り直す前に選んだ「' + r.sentStore + '」ではありません）。店を直すときは、受注状況からこの注文を直してください。' }) : null,
       r.storeMessage ? h('div', { 'class': 'osechi-small', 'data-step': 'done-store-message', text: r.storeMessage }) : null,
       r.acceptedOn ? h('p', { 'class': 'osechi-small', 'data-step': 'done-accepted', text: '承り日 ' + mdw(r.acceptedOn) + '（この日の締めの期間に数えます）' }) : null,
+      // 未払いの予約（§30）: 種類を1行。お支払いのあとの操作も同じ行に
+      r.unpaid ? h('div', { 'class': 'osechi-unpaid-done', 'data-step': 'done-unpaid' }, [h('span', { 'class': 'osechi-unpaid-mark', 'data-state': 'unpaid', text: '未払い（' + r.unpaid + '）' }),
+        h('span', { text: ' お支払いのあと、受注状況の「申込書ごと」で「支払い済みにする」を押してください。' })]) : null,
+      r.unpaidOff ? h('div', { 'class': 'osechi-warn', 'data-step': 'done-unpaid-off', text: '未払いの印が、送った内容と違って保存されました。受注状況の「申込書ごと」で、この注文の印を確かめてください。' }) : null,
       r.late ? h('div', { 'class': 'osechi-warn', 'data-step': 'done-late', text: 'この注文は、もう報告した ' + mdw(r.late.closing) + '〆（報告日 ' + mdw(r.late.report) + '）の期間です。その〆の数に入れ、本部に「後から入った受注」として知らせました。' }) : null,
       r.warnings && r.warnings.length ? h('div', { 'class': 'osechi-small', 'data-step': 'done-warnings' }, [h('b', { text: '確かめたうえで受け付けた注意: ' })].concat(r.warnings.map(function (m) { return h('div', { text: '・' + m }); }))) : null
     ]);
@@ -4827,6 +5019,25 @@
         gb(170, 74, 164, 34, '別の注文として受注する', {}),
         gb(170, 114, 164, 34, 'やめる', {}),
         gb(170, 162, 164, 50, ['商品の注意は赤い枠', '押すとその欄へ'], { s: GC.err, lh: 18 })
+      ];
+    }],
+    unpaid: [216, function () {
+      return [
+        gr(6, 6, 328, 118, { rx: 10, f: GC.errL, s: GC.err, sw: 2 }),
+        gr(16, 16, 22, 22, { rx: 4, f: GC.white, s: GC.err, sw: 2 }), gcheck(20, 20, GC.err),
+        gt(46, 27, '未払いで予約', { b: true, fs: 15 }),
+        gb(16, 46, 132, 32, 'ネットスーパー', { f: GC.err, s: GC.err, c: GC.white, b: true }),
+        gb(154, 46, 104, 32, 'お取り置き', {}),
+        gb(16, 86, 308, 30, 'この内容で送信', { f: GC.red, s: GC.red, c: GC.white, b: true }),
+        gn(322, 27, 1), gn(272, 62, 2),
+        gb(6, 134, 328, 78, null, { kids: [
+          gt(16, 152, '見本 花子', { b: true }),
+          gb(96, 140, 176, 24, '未払い（ネットスーパー）', { f: GC.err, s: GC.err, c: GC.white, b: true, fs: 13 }),
+          gb(16, 172, 128, 32, '支払い済みにする', { s: GC.red, sw: 2, c: GC.red, b: true, fs: 13 }),
+          ga(148, 188, 164, 188),
+          gb(168, 172, 160, 32, '支払い済み 12/7 10:30', { f: GC.blueL, s: GC.blue, c: GC.blue, b: true, fs: 13 })
+        ] }),
+        gn(16, 174, 3)
       ];
     }],
     done: [172, function () {
@@ -5068,6 +5279,9 @@
       more: '店が決まると、その店で取り扱いのない商品の欄に、赤い ⚠ と「この店では取り扱いなし」が出ます（黄色の地・赤の枠）。数を入れると、することが赤い字で出ます。数量を消すか、お客様に別の商品をご案内してください。' },
     { id: 'send', part: 'order', title: '送る', lead: '「この内容で送信」を押します。注意が出たら、お客様に確かめます。',
       more: '「この内容で送信」を押します。黄色の注意が出たら、お客様に確かめて「確認したうえでこのまま送る」。商品の注意は赤い枠で出て、押すとその商品の欄へ動きます。似た注文があれば「上書き／別の注文として受注する／やめる」を選びます。' },
+    { id: 'unpaid', part: 'order', title: '未払いの予約', lead: 'お金を受けずに入れる予約は、印を付け、払ったら消します。',
+      legend: ['送信のすぐ上の「未払いで予約」に印を入れる', '種類（ネットスーパー／お取り置き）を選ぶ（選ぶまで送れない）', 'お支払いのあと、受注状況の「申込書ごと」で「支払い済みにする」'],
+      more: '・ネットスーパー・お取り置きのお客様の予約で、まだお金を受けていない注文に使います（数は普通の注文と同じに数えます）。\n・「未払いで予約」に印を入れ、種類を選びます。直す画面でも付け外しできます（支払い済みの注文で印を外すと、支払いの記録も消えます）。\n・受注状況の「申込書ごと」に赤い「未払い（種類）」が出ます。お支払いのあと、その行の「支払い済みにする」を押します（押した人と時刻が残ります）。間違えたら「未払いに戻す」。\n・一覧の上に未払いの件数と「未払いだけ」。おせち集計の上にも件数が出ます（本部の「全店」は店ごとの数）。\n・印は画面だけです。報告用の Excel と印刷には出ません（本部の「全店の注文（Excel）」には出ます）。' },
     { id: 'done', part: 'order', title: '受付番号', lead: '受付番号が出たら完了です。',
       more: '受付番号が出たら完了です。続けて「次の注文を撮影する」を押せます。' },
     { id: 'rules', part: 'order', title: '大事な決まり', lead: '送る前と送ったあとの決まりです。',
@@ -5748,7 +5962,9 @@
         cleanStopLog: cleanStopLog, cleanChanges: cleanChanges, cleanConfirmRow: cleanConfirmRow, jstMs: jstMs, closedTitle: closedTitle, NH_QTY_TEXT: NH_QTY_TEXT,
         changeGroups: changeGroups, changeHits: changeHits,   // 2026-11-26b: 注文ごと・集計の行の絞り込み
         // 2026-12-04: 利用ガイド（図の道具の許可リスト・節と出し分け）
-        svgProblem: svgProblem, SVG_TAGS: SVG_TAGS, SVG_ATTRS: SVG_ATTRS, GUIDE: GUIDE, GUIDE_PARTS: GUIDE_PARTS, GF: GF, guideSections: guideSections
+        svgProblem: svgProblem, SVG_TAGS: SVG_TAGS, SVG_ATTRS: SVG_ATTRS, GUIDE: GUIDE, GUIDE_PARTS: GUIDE_PARTS, GF: GF, guideSections: guideSections,
+        // 2026-12-07: 未払いの予約（§30・イベント共通の部品）
+        EventUnpaid: EventUnpaid
       }
     };
   }

@@ -38,7 +38,7 @@
 (function (root) {
   'use strict';
 
-  var BUILD = 'osechi-ui-2026-12-04a';   // osechi.js の OSECHI_UI_BUILD と同じ値（違えば osechi.js が使わない）
+  var BUILD = 'osechi-ui-2026-12-07a';   // osechi.js の OSECHI_UI_BUILD と同じ値（違えば osechi.js が使わない）
   var STYLE_ID = 'osechi-list-style';
   var PRINT_ID = 'osechi-print';
   var PRINT_ROWS = 15;                   // ひな形の1ページの行数（15行を超えたら「（続き）」）
@@ -895,6 +895,7 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
   function patchData(d, info) {
     var id = str(info && info.orderId);
     if (!d || !id) return;
+    if (info.mode === 'paid') { patchPaid(d, id, info); return; }   // 支払い済み・未払いに戻す（§30）: 数は変わらない＝その注文の印だけ
     d.orderRows = null;   // 申込書ごとの行は、次に描くときに作り直す
     d.keysWarm = false;
     if (d.all) {
@@ -904,7 +905,8 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
       var v0 = toInt(info.version) >= 1 ? toInt(info.version) : (toInt(p0.version) >= 1 ? toInt(p0.version) + 1 : 1);
       d.orders[id] = Object.assign({}, p0, { store: cleanText(info.store, 40) || str(p0.store), pickupTime: o0.pickupTime, receptionist: o0.receptionist, receiver: o0.receiver, requester: o0.requester,
         items: Array.isArray(o0.items) ? o0.items : [], datedItems: Array.isArray(o0.datedItems) ? o0.datedItems : [], version: v0 },
-        ymdOrEmpty(o0.acceptedOn) ? { acceptedOn: ymdOrEmpty(o0.acceptedOn), closingDate: ymdOrEmpty(o0.acceptedOn) } : {});   // 受付日を入れた修正は、その日の〆へ
+        ymdOrEmpty(o0.acceptedOn) ? { acceptedOn: ymdOrEmpty(o0.acceptedOn), closingDate: ymdOrEmpty(o0.acceptedOn) } : {},   // 受付日を入れた修正は、その日の〆へ
+        unpaidAfterEdit(p0, info));   // 未払いの印（§30）: 窓口と同じ決まりで手元を直す
       return;
     }
     var drop = function (m, b) {
@@ -924,7 +926,8 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
     var version = toInt(info.version) >= 1 ? toInt(info.version) : (toInt(prev.version) >= 1 ? toInt(prev.version) + 1 : 1);
     var merged = Object.assign({}, prev, { store: d.store, pickupTime: o.pickupTime, receptionist: o.receptionist, receiver: o.receiver, requester: o.requester,
       items: Array.isArray(o.items) ? o.items : [], datedItems: Array.isArray(o.datedItems) ? o.datedItems : [], version: version },
-      ymdOrEmpty(o.acceptedOn) ? { acceptedOn: ymdOrEmpty(o.acceptedOn), closingDate: ymdOrEmpty(o.acceptedOn) } : {});   // 受付日を入れた修正は、その日の〆へ（追補 v12）
+      ymdOrEmpty(o.acceptedOn) ? { acceptedOn: ymdOrEmpty(o.acceptedOn), closingDate: ymdOrEmpty(o.acceptedOn) } : {},   // 受付日を入れた修正は、その日の〆へ（追補 v12）
+      unpaidAfterEdit(prev, info));   // 未払いの印（§30）
     d.orders[id] = merged;
     var qtyOf = function (no, m) {
       var it = merged.items.filter(function (x) { return x && toInt(x.no) === no; })[0];
@@ -945,6 +948,108 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
         else { b.rows.push(row); b.lines++; d.lists[m].total++; }
       });
     });
+  }
+
+  // ---- 未払いの予約（§30・2026-12-07 PO）: 決まりと字はイベント共通の部品（osechi.js の EventUnpaid＝host.unpaid）。ここは描く所と釦だけ ----
+  //   釦は見せるだけ。だれが押せるか（店・店長は自店・本部は全店）は窓口が毎回確かめる（他店の番号・無い番号は同じ NOT_FOUND）
+  var UP = null;   // イベント共通の部品（render で host.unpaid を受け取る・決まりと字だけ＝個人情報なし）
+  function U() { return UP; }
+  var PAY_NONE = { unpaid: '', paid: false, paidAt: '' };
+  /** 注文 → { unpaid（種類・''）, paid, paidAt }。部品が無い（前の osechi.js）＝普通の注文 */
+  function payOf(o) { var u = U(); return u ? u.ofOrder(o) : PAY_NONE; }
+  /** 修正のあとの印（info.unpaid＝窓口が保存した種類・無ければ送った値・送っていなければ今のまま）。窓口の決まりと同じ（部品の afterEdit） */
+  function unpaidAfterEdit(prev, info) {
+    var u = U();
+    if (!u) return {};
+    var sent = typeof info.unpaid === 'string' ? info.unpaid : (info.order && typeof info.order.unpaid === 'string' ? info.order.unpaid : undefined);
+    var s = u.afterEdit(u.ofOrder(prev), sent);
+    return { unpaid: s.unpaid, paid: s.paid, paidAt: s.paidAt };
+  }
+  /** 支払い済みにした・未払いに戻したあと: その注文の印だけを直す（数・行の並びは変わらない・申込書ごとの行は作り直さない） */
+  function patchPaid(d, id, info) {
+    var o = d.orders[id];
+    if (!o) return;
+    var paid = info.paid === true;
+    d.orders[id] = Object.assign({}, o, { unpaid: cleanText(info.unpaid, 20) || str(o.unpaid), paid: paid, paidAt: paid ? cleanText(info.paidAt, 16) : '' });
+    var rows = d.orderRows;
+    if (rows) for (var i = 0; i < rows.length; i++) if (rows[i].orderId === id) { rows[i].pay = payOf(d.orders[id]); break; }
+  }
+  /** 数える（中身の注文から・取消を除く）: { unpaid, paid, byKind, byStore:{店: {unpaid, paid}} }。箱は元の型の無い物（店の名前が __proto__ などでも、ほかの物に響かない） */
+  function payCount(d) {
+    var u = U(), list = [], byStore = Object.create(null);
+    if (!u || !d) return { unpaid: 0, paid: 0, byKind: Object.create(null), byStore: byStore };
+    Object.keys(d.orders).forEach(function (id) {
+      var o = d.orders[id], p = u.ofOrder(o);
+      if (!p.unpaid) return;
+      list.push(p);
+      var s = cleanText(o.store, 40), e = byStore[s] = byStore[s] || { unpaid: 0, paid: 0 };
+      if (p.paid) e.paid++; else e.unpaid++;
+    });
+    var c = u.count(list);
+    c.byStore = byStore;
+    return c;
+  }
+  /** 印（赤い「未払い（種類）」・支払い済みは青い枠の「支払い済み M/D HH:MM」）。画面だけ（印刷と Excel には出さない＝ひな形の様式） */
+  function payMark(p) {
+    var u = U();
+    return L.h('span', { 'class': 'osechi-unpaid-mark osechi-lpay', 'data-kind': 'unpaid', 'data-state': p.paid ? 'paid' : 'unpaid',
+      title: p.paid ? '支払い済み（' + p.unpaid + '）' + (p.paidAt ? '・' + p.paidAt : '') : '未払いの予約（' + p.unpaid + '）。お支払いのあと「申込書ごと」で「支払い済みにする」',
+      text: p.paid ? '支払い済み' + (u && p.paidAt ? ' ' + u.atShort(p.paidAt) : '') : '未払い（' + p.unpaid + '）' });
+  }
+  /** 店渡・宅配の行: 氏名の欄の下に印（注文の中身から） */
+  function payMarkFor(orderId) {
+    var o = L.data && L.data.orders[orderId];
+    var p = o ? payOf(o) : PAY_NONE;
+    return p.unpaid ? payMark(p) : null;
+  }
+  /**
+   * 行の「支払い済みにする」「未払いに戻す」（§30-H）: 窓口 setPaid の1本（submissionId＝何回押しても・送り直しても1回分）。
+   *   押したらすぐ釦を止めて「送っています…」。結果は、その行の釦のすぐ下（行を作り直して置き換える）。確かめの小窓は出さない（戻せる操作）。
+   *   数は変わらない＝一覧を読み直さない（読み直しの途中に押したら、届いた中身に当て直す＝L.patches）
+   */
+  async function onPay(orderId, want, btn, noteEl) {
+    if (!orderId || !L || !L.data || L.host.isBusy()) return;
+    L.paying = L.paying || {};
+    if (L.paying[orderId]) return;
+    var seq = L.seq, hq = isHq();
+    L.paying[orderId] = true;
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    btn.textContent = '送っています…';
+    noteEl.removeAttribute('data-state');
+    noteEl.textContent = '';
+    var res = null, err = null;
+    try { res = await L.host.api('setPaid', { orderId: orderId, paid: !!want, submissionId: L.host.util.makeSubmissionId() }); }
+    catch (e) { err = e; }
+    if (L && L.paying) delete L.paying[orderId];
+    if (!alive(seq)) return;
+    if (err) {
+      if (handleAuth(err)) return;
+      btn.disabled = false;
+      btn.removeAttribute('aria-busy');
+      btn.textContent = want ? '支払い済みにする' : '未払いに戻す';
+      noteEl.setAttribute('data-state', 'err');
+      var gone = err.code === 'NOT_FOUND' || err.code === 'BAD_REQUEST';
+      noteEl.textContent = (err.message || '送れませんでした。') + (gone ? '（一覧を読み込み直します）' : (L.host.util.isDefinitive(err.code) ? '' : '（もう一度押してください。何回押しても1回分です）'));
+      if (gone) refresh();   // 取り消された・ほかの店へ移った・未払いの予約でなくなった＝最新の一覧で見せる
+      return;
+    }
+    var info = { mode: 'paid', orderId: orderId, unpaid: cleanText(res && res.unpaid, 20), paid: !!(res && res.paid === true), paidAt: cleanText(res && res.paidAt, 16) };
+    L.patches.push({ at: Date.now(), info: info });
+    patchData(L.data, info);
+    memPut(L.store, L.data);
+    var u = U(), r = null;
+    orderRowsOf(L.data).some(function (x) { if (x.orderId === orderId) { r = x; return true; } return false; });
+    var tr = btn.closest ? btn.closest('tr') : null;
+    var msg = info.paid ? (res.already ? 'すでに支払い済みでした' : '支払い済みにしました') + (u && info.paidAt ? '（' + u.atShort(info.paidAt) + '）' : '')
+      : (res.already ? 'すでに未払いでした' : '未払いに戻しました');
+    if (r && tr && tr.parentNode) {
+      var nt = orderRow(r, hq, msg);
+      tr.parentNode.replaceChild(nt, tr);
+      var nb = nt.querySelector('[data-act="order-paid"],[data-act="order-unpaid"]');
+      if (nb) { try { nb.focus({ preventScroll: true }); } catch (e) { nb.focus(); } }
+    }
+    updateUnpaidBar();
   }
 
   // ===== 受注状況のページのメモリ（2026-10-31） =====
@@ -976,6 +1081,7 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
   function render(host) {
     dispose();
     injectStyle();
+    UP = host.unpaid || null;   // 未払いの予約（§30）: 無い＝前の osechi.js（印も釦も出さない）
     var me = host.me || {};
     L = { host: host, h: host.h, seq: 1, store: me.role === 'hq' ? '' : str(me.store), tab: 'orders', query: '', data: null, dl: false, els: {}, prodDay: '', sel: {},
       refreshing: false, refreshError: '', wantGen: 0, patches: [], open: {}, pc: false, fitKey: '' };
@@ -1452,8 +1558,10 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
         h('td', { 'class': 'osechi-lrcp' + (r.receptionist === RECEPTIONIST_NONE ? ' osechi-lrcp-none' : ''), 'data-label': '受付係員', 'data-kind': 'receptionist', text: r.receptionist }),
         acceptedCell(r.acceptedOn)
       ];
-      if (delivery) PARTY_COLS.forEach(function (c) { cells.push(h('td', { 'class': NOWRAP[c[0]] || null, 'data-label': 'お届け先 ' + c[1], text: r.receiver[c[0]] })); });
-      PARTY_COLS.forEach(function (c) { cells.push(h('td', { 'class': NOWRAP[c[0]] || null, 'data-label': 'ご依頼主 ' + c[1], text: r.requester[c[0]] })); });
+      // 未払いの予約（§30）: 表の主の氏名（店渡＝ご依頼主・宅配＝お届け先）の下に印（画面だけ・印刷と Excel には出さない）
+      var mark = function (side, key) { return key === 'name' && side === (delivery ? 'receiver' : 'requester') ? payMarkFor(r.orderId) : null; };
+      if (delivery) PARTY_COLS.forEach(function (c) { cells.push(h('td', { 'class': NOWRAP[c[0]] || null, 'data-label': 'お届け先 ' + c[1] }, [r.receiver[c[0]], mark('receiver', c[0])])); });
+      PARTY_COLS.forEach(function (c) { cells.push(h('td', { 'class': NOWRAP[c[0]] || null, 'data-label': 'ご依頼主 ' + c[1] }, [r.requester[c[0]], mark('requester', c[0])])); });
       var tr = h('tr', { 'class': 'osechi-lrow' + (r.pending ? ' osechi-lrow-pending' : ''), tabindex: '0', role: 'button', 'data-order': r.orderId, 'aria-label': '受付番号 ' + r.orderId + ' の注文を直す' }, cells);
       var go = function () { onRowEdit(r.orderId); };
       tr.addEventListener('click', go);
@@ -1577,6 +1685,7 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
       var cls = k[1] === 'address' ? 'osechi-lpg-addr' : (k[1] === 'name' ? 'osechi-lpg-name' : 'osechi-lnw');
       var td = h('td', { 'class': cls, text: v });
       if (k[1] === 'address' && r.pending) td.appendChild(h('span', { 'class': 'osechi-lpend', 'data-kind': 'pending', text: '直しました（反映を待っています）' }));
+      if (k[1] === 'name' && k[0] === (delivery ? 'receiver' : 'requester')) { var pm = payMarkFor(r.orderId); if (pm) td.appendChild(pm); }   // 未払いの予約（§30・画面だけ）
       return td;
     });
     // 指を置くと出る札: 画面の列に入らない項目（受付番号・受付の日時・受付係員・ご依頼主／お届け先の全部）
@@ -1706,7 +1815,8 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
       var r = { orderId: id, version: toInt(o.version), receivedAt: cleanText(o.registeredAt, 16), receiver: cleanParty(o.receiver), requester: cleanParty(o.requester),
         receptionist: cleanText(o.receptionist, 20) || RECEPTIONIST_NONE, items: orderItemsText(o), customer: orderCustomer(o),
         closing: c ? c.closing : cleanText(o.closingDate, 10), confirmed: !!c && isFinite(at) && now + (c.skewMs || 0) >= at,
-        acceptedOn: ymdOrEmpty(o.acceptedOn) };   // 受付日（追補 v12）。空＝未確認
+        acceptedOn: ymdOrEmpty(o.acceptedOn),   // 受付日（追補 v12）。空＝未確認
+        pay: payOf(o) };                        // 未払いの予約（§30）
       r.datedOnly = !(Array.isArray(o.items) ? o.items : []).some(function (it) { return toInt(it && it.storeQty) > 0 || toInt(it && it.deliveryQty) > 0; });
       if (d.all) r.store = cleanText(o.store, 40);
       else r.keys = rowKeys(r);   // 全店は rowMatchesQ が、はじめて探すときに作る
@@ -1720,18 +1830,24 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
     var datedOnly = all.filter(function (r) { return r.datedOnly; }).length;
     var noDate = all.filter(function (r) { return !r.acceptedOn; }).length;
     if (!noDate) L.onlyNoDate = false;
+    // 未払いの予約（§30）: 件数（取消を除く・この一覧の中身から）。未払いが無くなったら「未払いだけ」を外す
+    var payN = U() ? U().count(all.map(function (r) { return r.pay; })) : { unpaid: 0, paid: 0, byKind: {} };
+    if (!payN.unpaid) L.onlyUnpaid = false;
     var pq = searching ? parseQuery(L.query) : null;
     var rows = searching ? all.filter(function (r) { return rowMatchesQ(r, pq); }) : all;
     if (L.onlyNoDate) rows = rows.filter(function (r) { return !r.acceptedOn; });   // 受付日 未確認だけ（追補 v12・前からの注文を1件ずつ直す）
+    if (L.onlyUnpaid) rows = rows.filter(function (r) { return r.pay.unpaid && !r.pay.paid; });   // 未払いだけ（§30）
     Object.keys(L.sel).forEach(function (id) { if (!L.data.orders[id]) delete L.sel[id]; });
     E.count.textContent = searching ? '見つかった ' + rows.length + ' 件（' + (allStores ? '全店の' : '') + '申込書 ' + all.length + ' 件の中から）'
       : (allStores ? '全店 ' + L.data.stores.length + ' 店の' : '') + '申込書 ' + all.length + ' 件（取消を除く' + (datedOnly ? '・日付の商品だけの注文 ' + datedOnly + ' 件を含む' : '') + '）' +
         (allStores ? (L.pc ? '' : '・行の「直す」「取り消す」は、その注文の店のまま') : '・行の「直す」「取り消す」で、その申込書ごと直す・取り消す');
     E.count.setAttribute('title', allStores ? '行の「直す」「取り消す」は、その注文の店のまま直す・取り消す（店は変わりません）' : '');
     if (allStores && L.data.truncated) E.content.appendChild(h('div', { 'class': 'osechi-warn', 'data-step': 'list-limit', text: '表示の上限（' + ALL_ROWS_MAX + ' 件）に達しました。すべての注文は「全店の注文（Excel）」で見てください。' }));
+    E.unpaidBar = (payN.unpaid || payN.paid) ? unpaidBar(payN) : null;   // 未払いの予約が1件でもあれば、一覧の上に1行（§30）
+    if (E.unpaidBar) E.content.appendChild(E.unpaidBar);
     if (noDate) E.content.appendChild(noDateBar(noDate));
     if (hq) E.content.appendChild(bulkBar(rows));
-    if (!rows.length) { E.content.appendChild(h('div', { 'class': 'osechi-info', text: searching ? '当たる申込書がありません。' : (L.onlyNoDate ? '受付日 未確認の申込書はありません。' : 'まだ注文はありません。') })); return; }
+    if (!rows.length) { E.content.appendChild(h('div', { 'class': 'osechi-info', text: searching ? '当たる申込書がありません。' : (L.onlyNoDate ? '受付日 未確認の申込書はありません。' : (L.onlyUnpaid ? '未払いの申込書はありません。' : 'まだ注文はありません。')) })); return; }
     var heads = (hq ? [h('th', { scope: 'col', 'class': 'osechi-oc-sel', text: '選ぶ' })] : []).concat(allStores ? [h('th', { scope: 'col', 'class': 'osechi-oc-store', text: '店' })] : [])
       .concat([h('th', { scope: 'col', 'class': 'osechi-oc-recv', text: '受付' }), h('th', { scope: 'col', 'class': 'osechi-oc-cust', text: 'お客様' }), h('th', { scope: 'col', text: '商品' }),
       h('th', { scope: 'col', 'class': 'osechi-oc-rcp', text: '受付係員' }), h('th', { scope: 'col', 'class': 'osechi-oc-cls', text: '受付日・〆' }), h('th', { scope: 'col', 'class': 'osechi-oc-acts', text: '直す・取り消す' })]);
@@ -1779,10 +1895,11 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
     };
     watchMore(sentinel, step);
   }
-  /** 申込書ごとの1行（直す・取り消す・本部は選ぶ） */
-  function orderRow(r, hq) {
+  /** 申込書ごとの1行（直す・取り消す・本部は選ぶ・未払いの予約は支払いの釦）。payNote＝支払いの釦を押した結果（釦のすぐ下に出す） */
+  function orderRow(r, hq, payNote) {
     var h = L.h;
     var cells = [];
+    var pay = r.pay && r.pay.unpaid ? r.pay : null;
     if (hq) {
       var cb = h('input', { type: 'checkbox', 'class': 'osechi-ocheck', 'data-act': 'order-select', 'data-order': r.orderId, 'aria-label': '受付番号 ' + r.orderId + ' を選ぶ' });
       cb.checked = !!L.sel[r.orderId];
@@ -1791,7 +1908,8 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
     }
     if (r.store !== undefined) cells.push(h('td', { 'class': 'osechi-oc-store', 'data-label': '店', 'data-kind': 'store', text: r.store }));   // 全店のときだけ
     cells.push(h('td', { 'class': 'osechi-lrecv osechi-oc-recv', 'data-label': '受付' }, h('div', { 'class': 'osechi-oval' }, [h('b', { text: r.orderId }), h('span', { 'class': 'osechi-small osechi-odate', text: r.receivedAt })])));
-    cells.push(h('td', { 'data-label': 'お客様', 'data-kind': 'customer' }, h('div', { 'class': 'osechi-oval' }, [h('span', { 'class': 'osechi-oname', text: r.customer.name || '（氏名なし）' }), h('span', { 'class': 'osechi-small', text: '（' + r.customer.label + '）' })])));
+    cells.push(h('td', { 'class': pay ? 'osechi-ocust-pay' : null, 'data-label': 'お客様', 'data-kind': 'customer' }, h('div', { 'class': 'osechi-oval' }, [h('span', { 'class': 'osechi-oname', text: r.customer.name || '（氏名なし）' }), h('span', { 'class': 'osechi-small', text: '（' + r.customer.label + '）' }),
+      pay ? payMark(pay) : null])));   // 未払いの予約（§30）: 氏名の下に赤い「未払い（種類）」
     cells.push(h('td', { 'data-label': '商品', 'data-kind': 'items', title: L.pc ? r.items : null, text: r.items }));   // PC は1行（長ければ … ・全文は title）
     cells.push(h('td', { 'class': 'osechi-lrcp' + (r.receptionist === RECEPTIONIST_NONE ? ' osechi-lrcp-none' : ''), 'data-label': '受付係員', text: r.receptionist }));
     // 受付日・〆（追補 v12）: 受付日（承り日）と、数えている〆。受付日が無い前からの注文は「受付日 未確認」の印（登録した時刻の〆）
@@ -1803,11 +1921,20 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
         : h('span', { 'class': 'osechi-accbadge', 'data-kind': 'accepted-none', title: '登録した時刻の締めで数えています。「直す」で承り日を入れると、その日の締めへ移ります', text: (L.pc ? '' : '受付日 ') + ACCEPTED_NONE }),
       r.closing ? h('span', { text: ' → ' + dd(r.closing) + '〆' }) : null,
       r.confirmed ? h('span', { 'class': 'osechi-oconf', 'data-kind': 'confirmed', text: '報告済み・本部で確定' }) : null])));
-    cells.push(h('td', { 'class': 'osechi-oacts', 'data-label': '直す・取り消す' }, h('div', { 'class': 'osechi-oval osechi-obtns' }, [
+    // 未払いの予約（§30）: 直す・取り消すの下に「支払い済みにする」（支払い済みなら「未払いに戻す」）と、押した結果の1行
+    var payBtn = null, payNoteEl = null;
+    if (pay) {
+      payNoteEl = h('div', { 'class': 'osechi-opaynote', 'data-step': 'pay-note', role: 'status', 'aria-live': 'polite', text: payNote || '' });
+      payBtn = h('button', { type: 'button', 'class': 'osechi-btn ' + (pay.paid ? 'osechi-btn-secondary' : 'osechi-btn-primary') + ' osechi-obtn osechi-opay', 'data-act': pay.paid ? 'order-unpaid' : 'order-paid', 'data-order': r.orderId,
+        'aria-label': '受付番号 ' + r.orderId + ' を' + (pay.paid ? '未払いに戻す' : '支払い済みにする'), text: pay.paid ? '未払いに戻す' : '支払い済みにする' });
+      payBtn.addEventListener('click', function () { onPay(r.orderId, !pay.paid, payBtn, payNoteEl); });
+    }
+    cells.push(h('td', { 'class': 'osechi-oacts' + (pay ? ' osechi-oacts-pay' : ''), 'data-label': '直す・取り消す' }, h('div', { 'class': 'osechi-oval osechi-obtns' }, [
       h('button', { type: 'button', 'class': 'osechi-btn osechi-btn-secondary osechi-obtn', 'data-act': 'order-edit', 'data-order': r.orderId, 'aria-label': '受付番号 ' + r.orderId + ' を直す', text: '直す',
         on: { click: function () { onRowEdit(r.orderId); } } }),
       h('button', { type: 'button', 'class': 'osechi-btn osechi-btn-danger osechi-obtn', 'data-act': 'order-cancel', 'data-order': r.orderId, 'aria-label': '受付番号 ' + r.orderId + ' を取り消す', text: '取り消す',
-        on: { click: function () { onRowCancel(r.orderId); } } })
+        on: { click: function () { onRowCancel(r.orderId); } } }),
+      payBtn, payNoteEl
     ])));
     return h('tr', { 'class': 'osechi-orow', 'data-order': r.orderId }, cells);
   }
@@ -1816,7 +1943,7 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
     var h = L.h, on = !!L.onlyNoDate;
     var btn = h('button', { type: 'button', 'class': 'osechi-btn ' + (on ? 'osechi-btn-primary' : 'osechi-btn-secondary'), 'data-act': 'orders-nodate', 'aria-pressed': on ? 'true' : 'false',
       text: on ? '受付日 未確認だけを出しています（全部を出す）' : '受付日 未確認だけ（' + n + ' 件）',
-      on: { click: function () { L.onlyNoDate = !L.onlyNoDate; L.orderLimit = 0; keepScroll(renderContent, false); } } });
+      on: { click: function () { L.onlyNoDate = !L.onlyNoDate; if (L.onlyNoDate) L.onlyUnpaid = false; L.orderLimit = 0; keepScroll(renderContent, false); } } });
     return h('div', { 'class': 'osechi-card osechi-onodate', 'data-step': 'orders-nodate' }, [
       h('div', { 'class': 'osechi-small', text: '受付日 未確認 ' + n + ' 件（受付日を入れる前の注文）＝登録した時刻の締めで数えています。行の「直す」で申込書の承り日を入れると、その日の締めへ移ります。' }),
       h('div', { 'class': 'osechi-btn-row' }, [btn])
@@ -1833,7 +1960,41 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
       L.pc ? '受付日 未確認の申込書 ' + n + ' 件（登録した時刻の〆で数えています）'
         : '受付日 未確認の申込書 ' + n + ' 件は、登録した時刻の締めで数えています（承り日を入れると、その日の締めへ移ります）。',
       h('button', { type: 'button', 'class': 'osechi-btn osechi-btn-link', 'data-act': 'summary-nodate', text: L.pc ? '見る' : '未確認の申込書を見る', title: '申込書ごとの「受付日 未確認だけ」を出す',
-        on: { click: function () { L.onlyNoDate = true; onTab('orders'); } } })
+        on: { click: function () { L.onlyNoDate = true; L.onlyUnpaid = false; onTab('orders'); } } })
+    ]);
+  }
+  /** 未払いの予約の帯（§30）: 一覧の上に1行＝未払いの件数（種類ごと）・支払い済みの件数・「未払いだけ」の切り替え */
+  function unpaidBar(c) {
+    var h = L.h, on = !!L.onlyUnpaid;
+    var kinds = Object.keys(c.byKind).map(function (k) { return k + ' ' + c.byKind[k]; }).join('・');
+    var btn = (c.unpaid || on) ? h('button', { type: 'button', 'class': 'osechi-btn ' + (on ? 'osechi-btn-primary' : 'osechi-btn-secondary'), 'data-act': 'orders-unpaid', 'aria-pressed': on ? 'true' : 'false',
+      text: on ? '未払いだけを出しています（全部を出す）' : '未払いだけ（' + c.unpaid + ' 件）',
+      on: { click: function () { L.onlyUnpaid = !L.onlyUnpaid; if (L.onlyUnpaid) L.onlyNoDate = false; L.orderLimit = 0; keepScroll(renderContent, false); } } }) : null;
+    return h('div', { 'class': 'osechi-card osechi-ounpaid', 'data-step': 'orders-unpaid' }, [
+      h('span', { 'class': 'osechi-ounpaid-n', 'data-kind': 'unpaid-count', text: '未払い ' + c.unpaid + ' 件' }),
+      h('span', { 'class': 'osechi-small', text: (kinds ? '（' + kinds + '）' : '') + (c.paid ? '・支払い済み ' + c.paid + ' 件' : '') + '　お支払いのあと、行の「支払い済みにする」' }),
+      btn
+    ]);
+  }
+  /** 支払いの釦を押したあと: 帯の数だけを直す（「未払いだけ」の絞りは、次に描くときに当てる＝押した行は結果を見せたまま残す） */
+  function updateUnpaidBar() {
+    var E = L && L.els;
+    if (!E || !E.unpaidBar || !E.unpaidBar.isConnected || !L.data) return;
+    var c = U() ? U().count(orderRowsOf(L.data).map(function (r) { return r.pay; })) : null;
+    if (!c) return;
+    var nb = unpaidBar(c);
+    E.unpaidBar.parentNode.replaceChild(nb, E.unpaidBar);
+    E.unpaidBar = nb;
+  }
+  /** 集計の上の1行（§30）: 未払いの件数と「見る」（申込書ごとの「未払いだけ」へ）。PC は件数の行の続き（表の枠の高さを食わない） */
+  function unpaidNote(c) {
+    var h = L.h;
+    return h(L.pc ? 'span' : 'div', { 'class': L.pc ? 'osechi-snodate-pc' : 'osechi-info', 'data-step': 'summary-unpaid' }, [
+      L.pc ? '・' : null,
+      h('span', { 'class': 'osechi-unpaid-mark', 'data-state': 'unpaid', text: '未払い ' + c.unpaid + ' 件' }),
+      L.pc ? '' : ' 数は普通の注文と同じに数えています。',
+      h('button', { type: 'button', 'class': 'osechi-btn osechi-btn-link', 'data-act': 'summary-unpaid', text: L.pc ? '見る' : '未払いの申込書を見る', title: '申込書ごとの「未払いだけ」を出す',
+        on: { click: function () { L.onlyUnpaid = true; L.onlyNoDate = false; onTab('orders'); } } })
     ]);
   }
   /** 本部: まとめて取り消す帯（選んだ数・見えている行をまとめて選ぶ・50件まで） */
@@ -1879,6 +2040,8 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
     if (late) E.content.appendChild(h('div', { 'class': 'osechi-warn', text: '締め後の受付 ' + late + ' 件（最後の締め日の行に含めています）。' }));
     var bys = s.byStore && s.byStore[L.store], nd = bys ? toInt(bys.noDate) : 0;
     if (nd > 0) (L.pc ? E.count : E.content).appendChild(noDateNote(nd));
+    var pn = payCount(d);   // 未払いの予約（§30）: 上に1行「未払い N 件 → 見る」（数は表の数に入っている）
+    if (pn.unpaid > 0) (L.pc ? E.count : E.content).appendChild(unpaidNote(pn));
     if (L.pc) {
       // PC: 店渡しと宅配を左右に（同じ締め日の行が横にそろう）。入りきらない幅では上下に（列の見出しと合計の行は枠に残る）
       E.content.appendChild(h('div', { 'class': 'osechi-sumpair', 'data-step': 'summary-pair' }, ['store', 'delivery'].map(function (m) {
@@ -2086,6 +2249,8 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
     if (late) E.content.appendChild(h('div', { 'class': 'osechi-warn', text: '締め後の受付 ' + late + ' 件（最後の締め日の行に含めています）。' }));
     var ndAll = s.all ? toInt(s.all.noDate) : 0;
     if (ndAll > 0) (L.pc ? E.count : E.content).appendChild(noDateNote(ndAll));
+    var pn = payCount(d);   // 未払いの予約（§30）: 上に1行（全店）・店ごとの表はいちばん下
+    if (pn.unpaid > 0) (L.pc ? E.count : E.content).appendChild(unpaidNote(pn));
     var grids = ['store', 'delivery'].map(function (m) {
       var g = allSummaryGrid(s, d.stores, m);
       return h('div', { 'class': 'osechi-sumcol' }, [allHead(METHOD_MARK[m] + '（店ごとのいまの累計）'),
@@ -2103,6 +2268,30 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
     if (warns.length) E.content.appendChild(h('div', { 'class': 'osechi-warn' }, [h('b', { text: '集計で気づいたこと' })].concat(warns.map(function (w) {
       return h('div', { text: '・' + (w && w.store ? str(w.store) + ': ' : '') + str(w && w.message).slice(0, 160) + (w && toInt(w.count) > 1 ? '（' + toInt(w.count) + ' 件）' : '') });
     }))));
+    if (U()) unpaidStoreTable(pn, d);
+  }
+  /**
+   * 本部の全店のおせち集計のいちばん下（§30-D）: 店ごとの未払いの予約の数（行＝店・正の店の並び〈窓口の stores の順〉・無い店は「—」）。
+   *   数は普通の注文と同じに集計の表に入っている（この表は印の数だけ）。未払いの予約が1件も無ければ1行だけ
+   */
+  function unpaidStoreTable(c, d) {
+    var E = L.els, h = L.h;
+    E.content.appendChild(allHead('未払いの予約（店ごと）', '（数は上の集計に入っています・—＝無い' + (d.truncated ? '・表示の上限で一部の店の数が足りません' : '') + '）'));
+    if (!c.unpaid && !c.paid) { E.content.appendChild(h('div', { 'class': 'osechi-small', 'data-step': 'all-unpaid-none', text: '未払いの予約はありません。' })); return; }
+    var dash = function (n) { return n ? String(n) : '—'; };
+    var names = d.stores.slice();
+    Object.keys(c.byStore).forEach(function (s) { if (names.indexOf(s) < 0) names.push(s); });   // 店舗表に無い店は後ろ
+    var body = names.map(function (s) {
+      var e = c.byStore[s] || { unpaid: 0, paid: 0 };
+      return h('tr', { 'class': (e.unpaid || e.paid) ? null : 'osechi-gzero' }, [h('th', { scope: 'row', 'class': 'osechi-sfix', title: s, text: s }),
+        h('td', { 'class': e.unpaid ? 'osechi-gunpaid' : null, text: dash(e.unpaid) }), h('td', { text: dash(e.paid) })]);
+    });
+    var foot = h('tfoot', null, h('tr', { 'class': 'osechi-stotal', 'data-kind': 'total' }, [h('th', { scope: 'row', 'class': 'osechi-sfix', text: '全店の合計' }),
+      h('td', { 'class': c.unpaid ? 'osechi-gunpaid' : null, text: dash(c.unpaid) }), h('td', { text: dash(c.paid) })]));
+    E.content.appendChild(h('div', { 'class': 'osechi-lscroll osechi-gscroll' }, h('table', { 'class': 'osechi-stable osechi-gtable osechi-gtable-pay', 'data-step': 'all-unpaid' }, [
+      h('thead', null, h('tr', { 'class': 'osechi-shead' }, [h('th', { scope: 'col', 'class': 'osechi-sfix osechi-gcorner', text: '店' }),
+        h('th', { scope: 'col', 'class': 'osechi-gpaycol', text: '未払い' }), h('th', { scope: 'col', 'class': 'osechi-gpaycol', text: '支払い済み' })])),
+      h('tbody', null, body), foot])));
   }
   /** 全店の店渡・宅配: 商品（行）× 店（列）の個数・合計（お客様の名前は、店を1つ選ぶと出る） */
   function renderAllMethod(method) {
@@ -2510,6 +2699,18 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
     '.osechi-lacc{white-space:nowrap}.osechi-oacc{white-space:nowrap;font-weight:700}',
     '.osechi-lacc-none{background:#fff3c4;color:#5c3a00;font-weight:700;box-shadow:inset 0 0 0 1px #c98a00}',
     '.osechi-onodate{margin:6px 0}.osechi-onodate .osechi-btn-row{margin-top:4px}',
+    // 未払いの予約（§30・2026-12-07）: 一覧の上の1行・行の印（氏名の下）・支払いの釦（直す・取り消すの下）と押した結果（釦のすぐ下）
+    '.osechi-ounpaid{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:6px 0;padding:6px 10px;border:2px solid #c62828;border-radius:10px;background:#fff5f5}',
+    '.osechi-ounpaid .osechi-btn{width:auto;flex:0 0 auto;min-height:40px;padding:4px 14px;font-size:15px;margin:0;white-space:nowrap}',
+    '.osechi-ounpaid-n{font-weight:900;color:#b71c1c;font-size:16px}',
+    '.osechi-lpay{display:block;width:max-content;max-width:100%;margin:3px 0 0;white-space:normal}',
+    '.osechi-lpg-name .osechi-lpay{font-size:11px;padding:0 4px;margin-top:1px}',
+    '.osechi-opay{white-space:nowrap}',
+    '.osechi-opaynote{font-size:13px;font-weight:800;color:#1f4e9a;white-space:normal;margin:2px 0 0}',
+    '.osechi-opaynote[data-state="err"]{color:#b71c1c}',
+    '.osechi-opaynote:empty{display:none}',
+    '.osechi-gunpaid{color:#b71c1c;font-weight:900}',
+    '.osechi-gtable-pay th.osechi-gpaycol{width:6em;min-width:5em}',
     //   PC は釦を字の幅に（横に引き伸ばさない）・説明の1行は 44 字ほどまで（読む目の行き来を短く）。スマホは前のまま（指で押す幅）
     '.osechi-lpc .osechi-onodate .osechi-btn-row>.osechi-btn{flex:0 0 auto;width:auto}.osechi-onodate .osechi-small{max-width:44em}',
     '.osechi-snodate-pc{font-weight:700}.osechi-snodate-pc .osechi-btn-link{display:inline-flex;width:auto;min-height:0;padding:0 4px;vertical-align:baseline}',
@@ -2639,6 +2840,10 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
     '.osechi-lpc .osechi-oval>*+*{margin-left:6px}',
     '.osechi-lpc .osechi-odate{display:inline}',
     '.osechi-lpc .osechi-obtns{display:block}',
+    // 未払いの予約（§30）: その行だけ2段（氏名の下に印・直す/取り消すの下に支払いの釦）。ほかの行は1件1行のまま
+    '.osechi-lpc .osechi-otable td.osechi-ocust-pay,.osechi-lpc .osechi-otable td.osechi-oacts-pay,.osechi-lpc .osechi-otable td.osechi-ocust-pay .osechi-oval,.osechi-lpc .osechi-otable td.osechi-oacts-pay .osechi-oval{white-space:normal}',
+    '.osechi-lpc .osechi-oval>.osechi-lpay,.osechi-lpc .osechi-oval>.osechi-opaynote{margin-left:0}',
+    '.osechi-lpc .osechi-oval>.osechi-opay{display:block;width:max-content;margin:4px 0 0}',
     '.osechi-lpc .osechi-otable tr.osechi-omore>td{text-align:center;color:#5a1019;font-size:14px;font-weight:800;background:#fff8e1;padding:10px}',
     '.osechi-pmore{margin:12px 0;padding:10px;text-align:center;color:#5a1019;font-size:14px;font-weight:800;background:#fff8e1;border:1px dashed #c9a227;border-radius:10px}',
     '.osechi-lpc .osechi-obtn{display:inline-block;min-height:36px;line-height:32px;font-size:14px;padding:0 12px;margin:0;width:auto;vertical-align:middle}',   // マウスの的（36px・最低 24px より大きい）
@@ -2780,6 +2985,8 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
     '.osechi-otable tr.osechi-orow{border:2px solid #e6dccd;border-radius:12px;margin:0 0 10px;padding:4px 6px;background:#fff;content-visibility:auto;contain-intrinsic-size:auto 260px}',
     '.osechi-otable td.osechi-oacts{border-bottom:0;white-space:normal}',
     '.osechi-otable .osechi-obtns .osechi-obtn{flex:1 1 0;margin:2px 0}',
+    '.osechi-otable .osechi-obtns .osechi-opay,.osechi-otable .osechi-obtns .osechi-opaynote{flex:1 1 100%}',   // 支払いの釦は2つの下の段に（§30）
+    '.osechi-ltable td .osechi-lpay{grid-column:2;justify-self:start}',
     '.osechi-lcont td::before{content:none}',
     '}',
     // 印刷: 印刷用の領域だけを出す（A4 横・商品ごとに改ページ・ひな形に近い表）
@@ -2870,7 +3077,9 @@ root.SearchNorm={key:key,terms:terms,hit:hit,locate:locate,fold:fold,skel:skel,r
         PC_MIN_WIDTH: PC_MIN_WIDTH, isPcWidth: isPcWidth, pagesOf: pagesOf, pageFit: pageFit, tabLabelParts: tabLabelParts, PHONE_ORDER: PHONE_ORDER,
         // 全店（2026-11-02）
         ALL_STORES: ALL_STORES, ALL_ROWS_MAX: ALL_ROWS_MAX, buildAllData: buildAllData, allMethodGrid: allMethodGrid, allSummaryGrid: allSummaryGrid, allSandwichGrid: allSandwichGrid,
-        cleanAllProduction: cleanAllProduction, allProductionGrid: allProductionGrid, rowMatchesQ: rowMatchesQ, rowKeys: rowKeys
+        cleanAllProduction: cleanAllProduction, allProductionGrid: allProductionGrid, rowMatchesQ: rowMatchesQ, rowKeys: rowKeys,
+        // 未払いの予約（2026-12-07・§30）: 部品（osechi.js の EventUnpaid）を渡して試す
+        useUnpaid: function (u) { UP = u || null; }, payCount: payCount, payOf: payOf
       }
     };
   }
