@@ -1,5 +1,7 @@
 <!DOCTYPE html>
-<!-- スマレコ (SmartRecord) 起動ローダー v1.4
+<!-- スマレコ (SmartRecord) 起動ローダー v1.5
+     v1.5（2026-12-08・v88.18）: 読み込んでよい先（CSP）を付けた。待ちのハチは部品 0.4.1（12-09）。台本はこのページの1本（中身の印＝sha256）と同じ場所の部品だけ・通信は同じ場所だけ。
+       下の台本を1文字でも変えたら、CSP の sha256 を作り直す（node tests/csp_hash.js --write）。改行はブラウザが LF にそろえてから数える＝LF で数えた値。
      v1.4（2026-12-04・v88.16）: 本体へ切り替わるのに 0.3 秒より長くかかったときだけ、待ちのハチ（共通の部品 _共通\ミツバチ 0.3.2）を出す。
        切り替えは前と同じくすぐ（部品の読み込みを待たない＝切り替えの台本を部品より前に置く）。部品が読めない端末は前と同じ回る印。
      v1.3（2026-09-25・v88.3）: ポータル等の「利用ガイド」からの ?guide=1 を本体へ引き継ぐ（LINE から外へ切り替えるときも）。
@@ -14,6 +16,7 @@
 
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-/mFlOipgQSekRPfIKDW1NGxrtiNG5Ijl7xIUvYVHaUc='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -71,8 +74,8 @@
   <!-- v1.4: favicon は無し（/favicon.ico の 404 を出さない） -->
   <link rel="icon" href="data:,">
   <!-- v1.4: 待ちのハチ（共通の部品 _共通\ミツバチ の写し・make_copies.py が入れる・手で直さない） -->
-  <link rel="stylesheet" href="mitsubachi.css?v=0.3.2">
-  <script src="mitsubachi.js?v=0.3.2" defer></script>
+  <link rel="stylesheet" href="mitsubachi.css?v=0.4.1">
+  <script src="mitsubachi.js?v=0.4.1" defer></script>
   <style>
     :root {
       --mb-surface: #ffffff; --mb-ink: #1e293b; --mb-muted: #475569; --mb-line: #cbd5e1;

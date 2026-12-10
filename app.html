@@ -1,6 +1,10 @@
 
 <!DOCTYPE html>
 <!-- スマレコ (SmartRecord) PWA Frontend v77.2
+     v88.18: 守りの直し（窓口 v88.11 と組。どちらを先に出しても動く）。読み込んでよい先を決める印（CSP）を付けた。
+             本部の知らせの題・本文・日付を、上の帯と天気のカードでも文字として出す。利用ガイドの写しは、ログインした札ごとに持つ（別の人で入り直したら読み直す）
+             待ちのハチを部品 0.4.1 に（2026-12-09 PO）＝出るたびに、8 の字に飛ぶ〈半分〉・花の蜜を吸う〈2 割〉・はちみつを運ぶ〈2 割〉・お昼寝〈1 割〉のどれかで動きます
+     v88.17: おせちの部品の版（osechi-ui-2026-12-07a）
      v88.16: 待ちのハチ（共通の部品 _共通\ミツバチ 0.3.2 の写し）。0.3 秒を超えた待ちだけ字の横にハチ・8 秒で「時間がかかっています」・
              読むだけの操作は 30 秒で待つのをやめて困り顔と「もう一度」・空はカード・右上のメニューと利用ガイドの下に選ぶ所と見本。
              画面の上の帯に「← ひとつ前に戻る」「↑ TOP」。画面だけの公開（窓口は v88.10 のまま）
@@ -87,6 +91,10 @@
 
 <head>
   <meta charset="utf-8">
+  <!-- v88.18: 読み込んでよい先（CSP）。台本は同じ場所と Google のログイン（accounts.google.com）だけ。通信は窓口（script.google.com）と Google のログインだけ。
+       画像は同じ場所・data:・blob:・天気の印（openweathermap.org）・地図（tile.openstreetmap.org）。Google の所はヒッスル（同じログインの部品・本番で動いている）と同じ幅。
+       'unsafe-inline' は画面の中の押す所（onclick）と Tailwind の作る style のため（外の台本は読めない・外へ送れない＝ここが守り） -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https://openweathermap.org https://*.tile.openstreetmap.org; font-src 'self' data:; media-src 'self' blob: data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://accounts.google.com; frame-src https://accounts.google.com; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -126,8 +134,8 @@
   <link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css" />
   <script src="vendor/leaflet-1.9.4/leaflet.js"></script>
   <!-- v88.16: 待ちのハチ（共通の部品 _共通\ミツバチ の写し・make_copies.py が入れる・手で直さない） -->
-  <link rel="stylesheet" href="mitsubachi.css?v=0.3.2">
-  <script src="mitsubachi.js?v=0.3.2" defer></script>
+  <link rel="stylesheet" href="mitsubachi.css?v=0.4.1">
+  <script src="mitsubachi.js?v=0.4.1" defer></script>
   <!-- Google Sign-In -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 
@@ -2546,7 +2554,7 @@
     }
 
     // ============================================================
-    // v88.16: 待ちのハチ（共通の部品 mitsubachi.js 0.3.2 の写し＝_共通\ミツバチ が正）
+    // v88.16: 待ちのハチ（共通の部品 mitsubachi.js の写し＝_共通\ミツバチ が正。v88.18 から 0.4.1＝動きは出るたびに4つから1つ・8 の字 50・花の蜜 20・はちみつ運び 20・お昼寝 10％）
     //   決まり（PO 2026-11-24〜12-03）: 0.3 秒までの待ちには何も出さない／0.3 秒を超えたら字の横にハチ（置き場の真ん中）／
     //   8 秒で「時間がかかっています」／読むだけの操作は 30 秒で待つのをやめて、困り顔・理由・「もう一度」（callGAS が打ち切る）。
     //   出さない所: 録音中・カメラ中・押した釦の中・自動保存・写真の1枚ずつ（行の中）・人が直す失敗（権限・入力・ログインの期限）・
@@ -3444,19 +3452,22 @@
               else if (a.level === 'warning')   { borderColor = "border-orange-400"; bgColor = "bg-orange-50"; iconColor = "text-orange-500"; icon = "error_outline"; }
               else if (a.level === 'order' || a.level === 'manufacture') { borderColor = "border-green-400"; bgColor = "bg-green-50"; iconColor = "text-green-600"; icon = "task"; }
               else if (a.level === 'sales')     { borderColor = "border-teal-400";   bgColor = "bg-teal-50";   iconColor = "text-teal-600";   icon = "trending_up"; }
+              // v88.18: 題・本文・日付は文字として出す（本部の入力・天気の文をそのまま HTML にしない）。番号は英数と - だけ
+              const esc = window.escapeHtmlV73;
+              const aid = String(a.id || '').replace(/[^A-Za-z0-9_-]/g, '');
               const completeBtn = a.isHQ
-                ? `<button onclick="event.stopPropagation(); window.completeHQAlert('${a.id}')"
+                ? `<button onclick="event.stopPropagation(); window.completeHQAlert('${aid}')"
                      class="mt-1.5 w-full py-1 flex items-center justify-center gap-1 text-xs font-bold text-green-700 bg-white border border-green-200 rounded-lg active:bg-green-50">
                      <span class="material-icons text-xs">check_circle_outline</span>完了しました
                    </button>` : '';
-              return `<div id="hq-alert-card-${a.id || ''}" class="flex flex-col border-l-4 rounded-r-lg px-3 py-2 mb-1 ${borderColor} ${bgColor}">
+              return `<div id="hq-alert-card-${aid}" class="flex flex-col border-l-4 rounded-r-lg px-3 py-2 mb-1 ${borderColor} ${bgColor}">
                 <div class="flex items-start cursor-pointer" onclick="window.showWeatherDashboard()">
                   <span class="material-icons ${iconColor} text-sm mr-2 mt-0.5 flex-shrink-0">${icon}</span>
                   <div class="w-full min-w-0">
                     <div class="text-xs font-bold text-slate-700">
-                      ${a.title} <span class="text-[10px] bg-white px-1 rounded border border-slate-200 ml-1 text-slate-500">${a.date}</span>
+                      ${esc(a.title)} <span class="text-[10px] bg-white px-1 rounded border border-slate-200 ml-1 text-slate-500">${esc(a.date)}</span>
                     </div>
-                    <p class="text-xs ${iconColor} font-semibold mt-0.5 leading-snug">${a.msg}</p>
+                    <p class="text-xs ${iconColor} font-semibold mt-0.5 leading-snug">${esc(a.msg)}</p>
                   </div>
                 </div>
                 ${completeBtn}
@@ -4036,6 +4047,7 @@
     // スマレコ利用ガイドの本文はサーバー（GASの Guide.html＝唯一の原本）から取得する。
     // 公開される配信HTMLには本文を置かない方針のため、初回表示時に一度だけ読み込む。
     let _manualCache = null;
+    let _manualCacheTok = null;   // v88.18: どの札で読んだ写しか
     // v88.3: ?guide=1 で来たか（1回だけ答える。答えたら印を消す）
     function takeGuideRequest_() {
       let hit = !!window.__openGuide;
@@ -4052,7 +4064,8 @@
       const scrollArea = document.getElementById('manual-screen-scroll');
       if (scrollArea) scrollArea.scrollTop = 0;
       if (!scrollArea) return;
-      if (_manualCache) { showGuideGo_(scrollArea); guidePin_(''); guideSpy_(); return; }
+      // v88.18: 写しはログインした札ごと（窓口が役割で中身を変えるため。別の人で入り直したら読み直す）
+      if (_manualCache && _manualCacheTok === sessionToken) { showGuideGo_(scrollArea); guidePin_(''); guideSpy_(); return; }
       await loadManual_();
     }
 
@@ -4068,6 +4081,7 @@
       try {
         const g = await callGAS('getGuide');
         _manualCache = (g && g.html) || '';
+        _manualCacheTok = sessionToken;
         scrollArea.innerHTML = _manualCache;
         try { setupGuide_(scrollArea); } catch (e2) { console.warn('利用ガイドのもくじ・ハチの節を付けられませんでした:', e2); }
         scrollArea.scrollTop = 0;
@@ -4294,7 +4308,7 @@
       const sec = el_('section'); sec.id = 'sec-bee';
       const h2 = el_('h2'); h2.appendChild(el_('span', 'sec-num', '14')); h2.appendChild(document.createTextNode(' 待つ間のハチの絵'));
       sec.appendChild(h2);
-      sec.appendChild(el_('p', '', '読み込みや送信に 0.3 秒より長くかかると、字の横にハチが 8 の字に飛びます。8 秒を超えると、字の下が「時間がかかっています」に替わります。'));
+      sec.appendChild(el_('p', '', '読み込みや送信に 0.3 秒より長くかかると、字の横にハチが出ます。出るたびに、8 の字に飛ぶ〈半分〉・花の蜜を吸う〈2 割〉・はちみつを運ぶ〈2 割〉・お昼寝〈1 割〉のどれかで動きます。8 秒を超えると、字の下が「時間がかかっています」に替わります。'));
       sec.appendChild(el_('p', '', '読み込みが 30 秒たっても終わらないときは待つのをやめて、困ったハチと理由と「もう一度」を出します。送信・保存は途中で止めません。'));
       beeGuideParts_(sec);
       sec.appendChild(el_('p', 'bee-note', '選んだ絵は、この端末のブラウザに覚えます。店の PC はみんなで使うので、選びは店の PC ごとに効きます。'));
@@ -4947,7 +4961,7 @@
             badgeClass = "bg-teal-600 text-white font-bold"; icon = "trending_up";
           }
 
-          alertBadgeHtml += ` <div class="text-[11px] leading-tight px-2 py-2 rounded mb-1.5 w-full text-left ${badgeClass} flex items-start break-words whitespace-normal shadow-md" > <span class="material-icons text-[14px] mr-1.5 mt-0.5 flex-shrink-0" >${icon}</span> <div class="flex-grow" > <div class="text-[9px] opacity-80 uppercase tracking-tighter" >${a.title === '気象情報' ? 'WEATHER STATUS' : 'RECOMMENDED ACTION'}</div> <div class="mt-0.5" >${a.msg}</div> </div> </div>`;
+          alertBadgeHtml += ` <div class="text-[11px] leading-tight px-2 py-2 rounded mb-1.5 w-full text-left ${badgeClass} flex items-start break-words whitespace-normal shadow-md" > <span class="material-icons text-[14px] mr-1.5 mt-0.5 flex-shrink-0" >${icon}</span> <div class="flex-grow" > <div class="text-[9px] opacity-80 uppercase tracking-tighter" >${a.title === '気象情報' ? 'WEATHER STATUS' : 'RECOMMENDED ACTION'}</div> <div class="mt-0.5" >${window.escapeHtmlV73(a.msg)}</div> </div> </div>`;
         });
       }
 
@@ -6257,7 +6271,7 @@
     };
 
     // v76.2: 画面に表示するバージョン。リリースのたびにここを上げる
-    const APP_VERSION = 'v88.17';
+    const APP_VERSION = 'v88.18';
 
     // v79.1: このフロントが正しく動くために必要なサーバー（GAS）の最低版数。
     //   サーバー側に関数を足したら、その版数をここに書く。古ければ画面で警告する。
