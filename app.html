@@ -1,6 +1,8 @@
 
 <!DOCTYPE html>
 <!-- スマレコ (SmartRecord) PWA Frontend v77.2
+     v88.20: 画面の中の説明（天気情報の見方・店内ミーティングの使い方・本部配信の使い方）の本文を公開の画面から消し、窓口（v88.12 の getHelp）からログインの後に受け取る。
+             本部配信の使い方は本部の方にだけ返る。入口に指が乗ったら受け取り始め、ログインの間はページのメモリ（2回目からすぐ）。おせちの部品の版（osechi-ui-2026-12-17a・利用ガイドの本文も窓口から）
      v88.18: 守りの直し（窓口 v88.11 と組。どちらを先に出しても動く）。読み込んでよい先を決める印（CSP）を付けた。
              本部の知らせの題・本文・日付を、上の帯と天気のカードでも文字として出す。利用ガイドの写しは、ログインした札ごとに持つ（別の人で入り直したら読み直す）
              待ちのハチを部品 0.4.1 に（2026-12-09 PO）＝出るたびに、8 の字に飛ぶ〈半分〉・花の蜜を吸う〈2 割〉・はちみつを運ぶ〈2 割〉・お昼寝〈1 割〉のどれかで動きます
@@ -1100,7 +1102,7 @@
       <button onclick="window.showMap()"
         class="w-full text-left px-4 py-3 text-sm hover:bg-green-50 text-green-700 font-bold flex items-center">
         <span class="material-icons text-lg mr-3">map</span>全店 天気マップ</button>
-      <button onclick="window.showHelp()"
+      <button onclick="window.showHelp()" onpointerenter="window.prefetchHelp_()" onpointerdown="window.prefetchHelp_()" onfocus="window.prefetchHelp_()"
         class="w-full text-left px-4 py-3 text-sm hover:bg-slate-50 text-blue-600 flex items-center">
         <span class="material-icons text-lg mr-3">menu_book</span>天気情報の見方</button>
 
@@ -1460,7 +1462,7 @@
           class="flex-1 py-2 text-sm font-bold rounded-lg text-slate-500 transition-colors">
           <span class="material-icons text-sm align-middle mr-1">list</span>配信一覧
         </button>
-        <button id="hq-tab-guide" onclick="window.switchHQTab('guide')"
+        <button id="hq-tab-guide" onclick="window.switchHQTab('guide')" onpointerenter="window.prefetchHelp_()" onpointerdown="window.prefetchHelp_()" onfocus="window.prefetchHelp_()"
           class="flex-1 py-2 text-sm font-bold rounded-lg text-slate-500 transition-colors">
           <span class="material-icons text-sm align-middle mr-1">help_outline</span>使い方
         </button>
@@ -1633,199 +1635,8 @@
       </div>
 
       <!-- ④ 使い方ガイド -->
-      <div id="hq-panel-guide" class="hidden space-y-3 pb-4">
-
-        <!-- 重要度レベル -->
-        <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 space-y-3">
-          <h3 class="text-sm font-bold text-slate-700 flex items-center">
-            <span class="material-icons text-indigo-600 text-base mr-2">palette</span>重要度レベルの使い分け
-          </h3>
-          <div class="space-y-2">
-            <div class="flex items-start gap-3 p-3 rounded-xl bg-indigo-50 border border-indigo-200">
-              <span class="text-lg leading-none mt-0.5">📢</span>
-              <div>
-                <p class="text-xs font-bold text-indigo-800">本部通知（ネイビー）</p>
-                <p class="text-xs text-indigo-700 mt-0.5">棚卸し・新商品導入・研修案内など、日常的な本部からのお知らせ。</p>
-              </div>
-            </div>
-            <div class="flex items-start gap-3 p-3 rounded-xl bg-blue-50 border border-blue-200">
-              <span class="text-lg leading-none mt-0.5">ℹ️</span>
-              <div>
-                <p class="text-xs font-bold text-blue-800">情報（ブルー）</p>
-                <p class="text-xs text-blue-700 mt-0.5">キャンペーン告知・販促情報など、参考として共有したい情報。</p>
-              </div>
-            </div>
-            <div class="flex items-start gap-3 p-3 rounded-xl bg-orange-50 border border-orange-200">
-              <span class="text-lg leading-none mt-0.5">⚠️</span>
-              <div>
-                <p class="text-xs font-bold text-orange-800">注意（オレンジ）</p>
-                <p class="text-xs text-orange-700 mt-0.5">食品の自主回収・設備点検依頼など、対応が必要な注意事項。</p>
-              </div>
-            </div>
-            <div class="flex items-start gap-3 p-3 rounded-xl bg-red-50 border border-red-200">
-              <span class="text-lg leading-none mt-0.5">🚨</span>
-              <div>
-                <p class="text-xs font-bold text-red-800">重要（レッド）</p>
-                <p class="text-xs text-red-700 mt-0.5">緊急閉店・重大クレーム・即時対応が必要な緊急連絡に使用。</p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 即時配信の手順 -->
-        <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 space-y-3">
-          <h3 class="text-sm font-bold text-slate-700 flex items-center">
-            <span class="material-icons text-indigo-600 text-base mr-2">flash_on</span>即時配信の手順
-          </h3>
-          <ol class="space-y-3">
-            <li class="flex gap-3">
-              <span class="flex-shrink-0 w-6 h-6 bg-indigo-700 text-white text-xs font-bold rounded-full flex items-center justify-center">1</span>
-              <div>
-                <p class="text-xs font-bold text-slate-700">「今すぐ送る」タブを開く</p>
-                <p class="text-xs text-slate-500 mt-0.5">画面上部のタブから選択します。</p>
-              </div>
-            </li>
-            <li class="flex gap-3">
-              <span class="flex-shrink-0 w-6 h-6 bg-indigo-700 text-white text-xs font-bold rounded-full flex items-center justify-center">2</span>
-              <div>
-                <p class="text-xs font-bold text-slate-700">タイトルと本文を入力する</p>
-                <p class="text-xs text-slate-500 mt-0.5">タイトルは最大40文字、本文は最大200文字です。具体的・簡潔に記載してください。</p>
-              </div>
-            </li>
-            <li class="flex gap-3">
-              <span class="flex-shrink-0 w-6 h-6 bg-indigo-700 text-white text-xs font-bold rounded-full flex items-center justify-center">3</span>
-              <div>
-                <p class="text-xs font-bold text-slate-700">対象店舗・重要度を選ぶ</p>
-                <p class="text-xs text-slate-500 mt-0.5">全店・東北エリア・関東エリアから選択。重要度は上の表を参考にしてください。</p>
-              </div>
-            </li>
-            <li class="flex gap-3">
-              <span class="flex-shrink-0 w-6 h-6 bg-indigo-700 text-white text-xs font-bold rounded-full flex items-center justify-center">4</span>
-              <div>
-                <p class="text-xs font-bold text-slate-700">表示期限を設定する（任意）</p>
-                <p class="text-xs text-slate-500 mt-0.5">省略すると翌日0時まで表示されます。長期案内は期限を明示してください。</p>
-              </div>
-            </li>
-            <li class="flex gap-3">
-              <span class="flex-shrink-0 w-6 h-6 bg-indigo-700 text-white text-xs font-bold rounded-full flex items-center justify-center">5</span>
-              <div>
-                <p class="text-xs font-bold text-slate-700">「今すぐ配信する」ボタンを押す</p>
-                <p class="text-xs text-slate-500 mt-0.5">押した瞬間から全対象店舗のダッシュボードに表示されます。</p>
-              </div>
-            </li>
-          </ol>
-        </div>
-
-        <!-- 定期スケジュールの設定 -->
-        <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 space-y-3">
-          <h3 class="text-sm font-bold text-slate-700 flex items-center">
-            <span class="material-icons text-indigo-600 text-base mr-2">schedule</span>定期スケジュールの設定
-          </h3>
-          <ol class="space-y-3">
-            <li class="flex gap-3">
-              <span class="flex-shrink-0 w-6 h-6 bg-indigo-700 text-white text-xs font-bold rounded-full flex items-center justify-center">1</span>
-              <div>
-                <p class="text-xs font-bold text-slate-700">「定期スケジュール」タブを開く</p>
-              </div>
-            </li>
-            <li class="flex gap-3">
-              <span class="flex-shrink-0 w-6 h-6 bg-indigo-700 text-white text-xs font-bold rounded-full flex items-center justify-center">2</span>
-              <div>
-                <p class="text-xs font-bold text-slate-700">繰り返し条件と配信時刻を設定する</p>
-                <p class="text-xs text-slate-500 mt-0.5">毎日 / 毎週〇曜日から選択し、配信したい時刻を入力してください。</p>
-              </div>
-            </li>
-            <li class="flex gap-3">
-              <span class="flex-shrink-0 w-6 h-6 bg-indigo-700 text-white text-xs font-bold rounded-full flex items-center justify-center">3</span>
-              <div>
-                <p class="text-xs font-bold text-slate-700">有効期限を設定する（任意）</p>
-                <p class="text-xs text-slate-500 mt-0.5">省略すると無期限になります。キャンペーン期間限定の場合は必ず設定してください。</p>
-              </div>
-            </li>
-            <li class="flex gap-3">
-              <span class="flex-shrink-0 w-6 h-6 bg-indigo-700 text-white text-xs font-bold rounded-full flex items-center justify-center">4</span>
-              <div>
-                <p class="text-xs font-bold text-slate-700">「定期アラートを登録する」ボタンを押す</p>
-                <p class="text-xs text-slate-500 mt-0.5">設定した時刻から8時間、各店舗のダッシュボードに繰り返し表示されます。</p>
-              </div>
-            </li>
-          </ol>
-          <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800 flex gap-2">
-            <span class="material-icons text-sm text-amber-500 flex-shrink-0">lightbulb</span>
-            <span>例：毎週月曜 8:00 に設定 → 月曜8:00〜16:00の間、全店に表示されます。</span>
-          </div>
-        </div>
-
-        <!-- 対象店舗の指定 -->
-        <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 space-y-3">
-          <h3 class="text-sm font-bold text-slate-700 flex items-center">
-            <span class="material-icons text-indigo-600 text-base mr-2">store</span>対象店舗の指定について
-          </h3>
-          <p class="text-xs text-slate-500">グループを複数選択できます。「全店（一括）」をチェックすると全グループが対象になります。</p>
-          <div class="space-y-1.5 text-xs text-slate-600">
-            <div class="flex gap-2 items-start p-2 bg-indigo-50 rounded-lg">
-              <span class="font-bold text-indigo-700 w-20 flex-shrink-0">全店（一括）</span>
-              <span>登録されている全店舗に配信します。</span>
-            </div>
-            <div class="flex gap-2 items-start p-2 rounded-lg hover:bg-slate-50">
-              <span class="font-bold text-slate-700 w-20 flex-shrink-0">首都圏１G</span>
-              <span>神奈川（相模原・横浜・横須賀・湯河原・平塚）エリアの店舗</span>
-            </div>
-            <div class="flex gap-2 items-start p-2 rounded-lg hover:bg-slate-50">
-              <span class="font-bold text-slate-700 w-20 flex-shrink-0">首都圏２G</span>
-              <span>神奈川（横浜緑区・横須賀・藤沢・箱根）エリアの店舗</span>
-            </div>
-            <div class="flex gap-2 items-start p-2 rounded-lg hover:bg-slate-50">
-              <span class="font-bold text-slate-700 w-20 flex-shrink-0">北関東JAF</span>
-              <span>群馬県のJAファーマーズ各店舗</span>
-            </div>
-            <div class="flex gap-2 items-start p-2 rounded-lg hover:bg-slate-50">
-              <span class="font-bold text-slate-700 w-20 flex-shrink-0">北関東４G</span>
-              <span>群馬県のAコープ・新鮮ぐんま各店舗</span>
-            </div>
-            <div class="flex gap-2 items-start p-2 rounded-lg hover:bg-slate-50">
-              <span class="font-bold text-slate-700 w-20 flex-shrink-0">北東北</span>
-              <span>岩手・秋田エリアの店舗</span>
-            </div>
-            <div class="flex gap-2 items-start p-2 rounded-lg hover:bg-slate-50">
-              <span class="font-bold text-slate-700 w-20 flex-shrink-0">宮城</span>
-              <span>宮城県エリアの店舗</span>
-            </div>
-            <div class="flex gap-2 items-start p-2 rounded-lg hover:bg-slate-50">
-              <span class="font-bold text-slate-700 w-20 flex-shrink-0">山形</span>
-              <span>山形県エリアの店舗</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 配信停止の方法 -->
-        <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 space-y-3">
-          <h3 class="text-sm font-bold text-slate-700 flex items-center">
-            <span class="material-icons text-indigo-600 text-base mr-2">stop_circle</span>配信を停止するには
-          </h3>
-          <ol class="space-y-3">
-            <li class="flex gap-3">
-              <span class="flex-shrink-0 w-6 h-6 bg-slate-400 text-white text-xs font-bold rounded-full flex items-center justify-center">1</span>
-              <div>
-                <p class="text-xs font-bold text-slate-700">「配信一覧」タブを開く</p>
-                <p class="text-xs text-slate-500 mt-0.5">配信中・有効なアラートが一覧表示されます。</p>
-              </div>
-            </li>
-            <li class="flex gap-3">
-              <span class="flex-shrink-0 w-6 h-6 bg-slate-400 text-white text-xs font-bold rounded-full flex items-center justify-center">2</span>
-              <div>
-                <p class="text-xs font-bold text-slate-700">停止したいアラートの「停止」ボタンを押す</p>
-                <p class="text-xs text-slate-500 mt-0.5">即座に全店舗からアラートが非表示になります。</p>
-              </div>
-            </li>
-          </ol>
-          <div class="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-800 flex gap-2">
-            <span class="material-icons text-sm text-red-500 flex-shrink-0">warning</span>
-            <span>誤送信した場合はすぐに「配信一覧」から停止してください。停止後は店舗側に即反映されます。</span>
-          </div>
-        </div>
-
-      </div><!-- /hq-panel-guide -->
+      <!-- v88.20: 本文は窓口（Help.html の hqAdmin）からログインの後に入れる（公開の画面に置かない） -->
+      <div id="hq-panel-guide" class="hidden space-y-3 pb-4" data-help="hqAdmin" aria-live="polite"></div><!-- /hq-panel-guide -->
 
     </div>
   </div>
@@ -1835,7 +1646,7 @@
     <div class="flex items-center p-4 border-b bg-white shadow-sm z-10"><button onclick="window.closeMap()"
         class="p-2 -ml-2 text-slate-600"><span class="material-icons">arrow_back</span></button>
       <h2 class="text-lg font-bold ml-2 text-slate-700">全店天気マップ</h2>
-      <button onclick="window.showHelp()"
+      <button onclick="window.showHelp()" onpointerenter="window.prefetchHelp_()" onpointerdown="window.prefetchHelp_()" onfocus="window.prefetchHelp_()"
         class="ml-auto flex items-center gap-1 text-xs font-bold text-blue-600 bg-blue-50 border border-blue-200 px-2.5 py-1.5 rounded-lg active:bg-blue-100"><span
           class="material-icons text-sm">menu_book</span>見方</button>
       <div class="ml-2 text-xs bg-orange-100 text-orange-700 px-2 py-1 rounded">Update: <span
@@ -1849,7 +1660,7 @@
         onclick="window.closeDash()" class="p-2 -ml-2 text-slate-600"><span
           class="material-icons">arrow_back</span></button>
       <h2 class="text-lg font-bold ml-2 text-slate-700">全店週間予報</h2>
-      <button onclick="window.showHelp()"
+      <button onclick="window.showHelp()" onpointerenter="window.prefetchHelp_()" onpointerdown="window.prefetchHelp_()" onfocus="window.prefetchHelp_()"
         class="ml-auto flex items-center gap-1 text-xs font-bold text-blue-600 bg-blue-50 border border-blue-200 px-2.5 py-1.5 rounded-lg active:bg-blue-100"><span
           class="material-icons text-sm">menu_book</span>見方</button>
       <button onclick="window.refreshDash(true)"
@@ -1883,61 +1694,8 @@
           class="material-icons">arrow_back</span></button>
       <h2 class="text-lg font-bold ml-2 text-slate-700">天気情報の見方</h2>
     </div>
-    <div id="help-screen-scroll" class="flex-grow overflow-y-auto p-5 pb-20 space-y-6">
-
-      <!-- v73.7: お天気アイコンの見方 -->
-      <div class="bg-white p-4 rounded-xl shadow-sm border border-sky-200">
-        <h3 class="font-bold text-sky-700 mb-2 flex items-center"><span
-            class="material-icons mr-2">wb_sunny</span>お天気アイコンの見方</h3>
-        <p class="text-sm text-slate-600 mb-3">予報のアイコンは、その時間帯の代表的な天気を表します。</p>
-        <div class="grid grid-cols-2 gap-2">
-          <div class="flex items-center bg-slate-50 rounded-lg p-2 border border-slate-100"><img src="https://openweathermap.org/img/wn/01d.png" class="w-9 h-9 mr-1"><div><div class="text-sm font-bold text-slate-700">快晴</div><div class="text-[10px] text-slate-400">雲がほとんどない</div></div></div>
-          <div class="flex items-center bg-slate-50 rounded-lg p-2 border border-slate-100"><img src="https://openweathermap.org/img/wn/02d.png" class="w-9 h-9 mr-1"><div><div class="text-sm font-bold text-slate-700">晴れ時々くもり</div><div class="text-[10px] text-slate-400">少し雲がある</div></div></div>
-          <div class="flex items-center bg-slate-50 rounded-lg p-2 border border-slate-100"><img src="https://openweathermap.org/img/wn/03d.png" class="w-9 h-9 mr-1"><div><div class="text-sm font-bold text-slate-700">くもり</div><div class="text-[10px] text-slate-400">雲が多い</div></div></div>
-          <div class="flex items-center bg-slate-50 rounded-lg p-2 border border-slate-100"><img src="https://openweathermap.org/img/wn/04d.png" class="w-9 h-9 mr-1"><div><div class="text-sm font-bold text-slate-700">くもり（厚い雲）</div><div class="text-[10px] text-slate-400">空一面の雲</div></div></div>
-          <div class="flex items-center bg-slate-50 rounded-lg p-2 border border-slate-100"><img src="https://openweathermap.org/img/wn/09d.png" class="w-9 h-9 mr-1"><div><div class="text-sm font-bold text-slate-700">にわか雨</div><div class="text-[10px] text-slate-400">降ったりやんだり</div></div></div>
-          <div class="flex items-center bg-slate-50 rounded-lg p-2 border border-slate-100"><img src="https://openweathermap.org/img/wn/10d.png" class="w-9 h-9 mr-1"><div><div class="text-sm font-bold text-slate-700">雨</div><div class="text-[10px] text-slate-400">本降りの雨</div></div></div>
-          <div class="flex items-center bg-slate-50 rounded-lg p-2 border border-slate-100"><img src="https://openweathermap.org/img/wn/11d.png" class="w-9 h-9 mr-1"><div><div class="text-sm font-bold text-slate-700">雷雨</div><div class="text-[10px] text-slate-400">雷をともなう雨</div></div></div>
-          <div class="flex items-center bg-slate-50 rounded-lg p-2 border border-slate-100"><img src="https://openweathermap.org/img/wn/13d.png" class="w-9 h-9 mr-1"><div><div class="text-sm font-bold text-slate-700">雪</div><div class="text-[10px] text-slate-400">雪が降る</div></div></div>
-          <div class="flex items-center bg-slate-50 rounded-lg p-2 border border-slate-100"><img src="https://openweathermap.org/img/wn/50d.png" class="w-9 h-9 mr-1"><div><div class="text-sm font-bold text-slate-700">霧・もや</div><div class="text-[10px] text-slate-400">視界が悪い</div></div></div>
-        </div>
-        <p class="text-[11px] text-slate-400 mt-2">※ 同じ天気でも昼は太陽、夜は月のアイコンになります（日の出〜日の入りで自動で切り替わります）。</p>
-      </div>
-
-      <!-- v73.7: 数字・記号の見方 -->
-      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
-        <h3 class="font-bold text-slate-700 mb-2 flex items-center"><span
-            class="material-icons mr-2">straighten</span>数字・記号の見方</h3>
-        <div class="space-y-2 text-sm">
-          <div class="flex items-start"><span class="material-icons text-slate-400 text-base mr-2 mt-0.5">device_thermostat</span><div><b>気温</b>（例: 22°）— 大きい数字が現在・予報の気温。週間予報は<b class="text-red-500">上＝最高</b>／<b class="text-blue-500">下＝最低</b>です。</div></div>
-          <div class="flex items-start"><span class="material-icons text-slate-400 text-base mr-2 mt-0.5" style="transform:rotate(45deg);">navigation</span><div><b>風向き・風速</b>（例: 3.3m/s）— 矢印は<b>風が吹いていく向き</b>、数字は風の強さ。10m/s以上で「強風」、15m/s以上で「暴風」の目安です。</div></div>
-          <div class="flex items-start"><span class="text-blue-500 text-base mr-2 mt-0.5">☂</span><div><b>降水量</b>（例: ☂1.2）— 1時間あたりの雨量(mm)。20mm/h以上は「大雨」の目安です。</div></div>
-          <div class="flex items-start"><span class="text-slate-400 text-base mr-2 mt-0.5">⛄</span><div><b>降雪量</b>（例: ⛄0.5）— 雪の量(mm相当)。</div></div>
-          <div class="flex items-start"><span class="text-blue-600 font-bold text-sm mr-2 mt-0.5">%</span><div><b>降水確率</b>（例: 60%）— 週間予報で、その日に雨が降る確率。50%以上は青く強調されます。</div></div>
-          <div class="flex items-start"><span class="material-icons text-slate-400 text-base mr-2 mt-0.5">schedule</span><div><b>24時間予報</b>は3時間ごと、<b>週間予報</b>は当日からの7日間です。</div></div>
-        </div>
-      </div>
-
-      <div class="bg-white p-4 rounded-xl shadow-sm border border-green-200">
-        <h3 class="font-bold text-red-600 mb-2 flex items-center"><span
-            class="material-icons mr-2">warning</span>業務アクションアラート</h3>
-        <p class="text-sm text-slate-600 mb-3">気象条件に基づき、推奨される業務アクションが表示されます。</p>
-        <div class="space-y-2">
-          <div class="bg-red-50 border-l-4 border-red-500 p-2 rounded"><span
-              class="text-xs font-bold text-red-700 block">暴風警戒 (風15m/s以上)</span><span
-              class="text-xs text-red-600">屋外作業禁止・避難、発注厳重警戒</span></div>
-          <div class="bg-orange-50 border-l-4 border-orange-400 p-2 rounded"><span
-              class="text-xs font-bold text-orange-700 block">強風 (風10m/s以上)</span><span
-              class="text-xs text-orange-600">のぼり撤去・飛散防止</span></div>
-          <div class="bg-blue-50 border-l-4 border-blue-500 p-2 rounded"><span
-              class="text-xs font-bold text-blue-700 block">大雨 (20mm/h以上)</span><span
-              class="text-xs text-blue-600">雨漏り警戒、発注厳重警戒</span></div>
-          <div class="bg-green-50 border-l-4 border-green-500 p-2 rounded"><span
-              class="text-xs font-bold text-green-700 block">発注調整 (2日後予報)</span><span
-              class="text-xs text-green-600">気温や雨量に応じた発注増減の推奨</span></div>
-        </div>
-      </div>
-    </div>
+    <!-- v88.20: 本文は窓口（Help.html の weather）からログインの後に入れる -->
+    <div id="help-screen-scroll" class="flex-grow overflow-y-auto p-5 pb-20 space-y-6" data-help="weather" aria-live="polite"></div>
   </div>
   <!-- Manual Screen -->
   <div id="manual-screen" class="hidden fixed inset-0 app-pane app-pane-wide bg-slate-50 z-[2000] flex flex-col">
@@ -2007,16 +1765,10 @@
     </div>
 
     <div class="flex-grow overflow-y-auto p-4 space-y-5 pb-24">
-      <details class="bg-white border border-slate-200 rounded-xl">
-        <summary class="px-4 py-3 text-xs font-bold text-slate-600 cursor-pointer select-none">📖 使い方（開店前 → ミーティング → 部門共有 → 本部提出）</summary>
-        <div class="px-4 pb-4 text-[11px] text-slate-500 leading-relaxed space-y-1">
-          <div><b>① 記録する</b>：開店前から気付いたこと・気になること・相談事を、音声と写真でどんどん記録します。</div>
-          <div><b>② まとめる</b>：「まとめる」を押すと、部門別のミーティング資料ができます。<b>1日の切り替え時刻（既定は15時・店長が変えられます）までは何度でも</b>押せます（記録が増えたら押し直すと最新になります）。<b>切り替え時刻に自動でまとめます</b>（前日の切り替え時刻〜当日の切り替え時刻の分）。</div>
-          <div><b>③ 話し合いを書き足す</b>：ミーティングで話し合ったこと・決めたことは、資料を開いて「<b>編集</b>」で書き足します。<b>ミーティング中は録音しません</b>（切り替え時刻を過ぎた録音は、翌日の資料の「前日の夕方のレポート」に入ります）。</div>
-          <div><b>④ 印刷する（PCで）</b>：資料画面の「印刷」から紙に出せます。ミーティングでそのまま使えます。</div>
-          <div><b>⑤ 本部へ提出</b>：資料画面の「本部へ提出」で、本日のミーティング報告として本部に届きます。<b>提出するまで本部には見えません。</b>提出と取り下げは<b>店長</b>が行います。</div>
-          <div class="pt-1 text-slate-400">※ 記録した内容は同じ店舗のメンバーが閲覧できます。店舗のPCからも同じ画面で確認できます。</div>
-        </div>
+      <details id="instore-help-box" class="bg-white border border-slate-200 rounded-xl" ontoggle="if (this.open) window.fillHelp_('instore')">
+        <summary class="px-4 py-3 text-xs font-bold text-slate-600 cursor-pointer select-none" onpointerenter="window.prefetchHelp_()" onpointerdown="window.prefetchHelp_()" onfocus="window.prefetchHelp_()">📖 使い方（開店前 → ミーティング → 部門共有 → 本部提出）</summary>
+        <!-- v88.20: 本文は窓口（Help.html の instore）からログインの後に入れる（開いたとき） -->
+        <div id="instore-help" class="px-4 pb-4 text-[11px] text-slate-500 leading-relaxed space-y-1" data-help="instore" aria-live="polite"></div>
       </details>
 
       <!-- v76.3: ミーティング資料への入口は画面上部に置く（下部固定バーは誤タップしやすいため）
@@ -2424,6 +2176,7 @@
     function sessionExpiredError_(detail) {
       try {
         forgetOsechiOnDevice_();   // おせち受注: ログインが切れた（全端末のログアウトを含む）＝作りかけ・札を残さずに閉じる
+        try { forgetHelp_(); } catch (_) { /* v88.20: 画面の中の説明の写しも捨てる */ }
         const home  = document.getElementById('screen-home');
         const login = document.getElementById('screen-login');
         // 登録画面はログイン画面と同じ重なり順で後ろにあるため、隠さないとログインのボタンが見えない
@@ -3203,6 +2956,7 @@
           myShopName = null;
           try { clearDraft_(); } catch (e) { /* 下書きが無い場合もある */ }
           try { forgetOsechiOnDevice_(); } catch (e) { /* おせち受注: 前の人の作りかけ・札を引き継がない */ }
+          try { forgetHelp_(); } catch (e) { /* v88.20: 前の人が受け取った説明（本部の使い方など）を引き継がない */ }
           console.log('別のアカウントで入ったため、端末に残していた設定と下書きを引き継ぎませんでした');
         }
         if (now) localStorage.setItem('last_login_email', now);
@@ -3998,6 +3752,7 @@
       clearSession_();
       googleAccessToken_ = null;
       forgetHissuruBack_();   // v88.19: 次にこのタブでログインする人をヒッスルへ飛ばさない
+      forgetHelp_();          // v88.20: 画面の中の説明の写し（窓口から受け取った本文）も捨てる
       // おせち受注: この端末に残した作りかけ（氏名などを含む）・おせちの札・開き直しの印を消す（先に作りかけを残さずに閉じる）
       forgetOsechiOnDevice_();
       document.getElementById('screen-home').classList.add('hidden');
@@ -4090,6 +3845,7 @@
       document.getElementById('help-screen').classList.remove('hidden');
       const scrollArea = document.getElementById('help-screen-scroll');
       if (scrollArea) scrollArea.scrollTop = 0;
+      window.fillHelp_('weather');   // v88.20: 本文は窓口から（ログインの後・札ごとにページのメモリ）
     }
 
       ;
@@ -4099,6 +3855,66 @@
     }
 
       ;
+
+    /**
+     * v88.20（2026-12-17 PO「ガイドを全部外部から見えないように」）: 画面の中の説明の本文も窓口から。
+     *   天気情報の見方（weather）・店内ミーティングの使い方（instore）・本部配信の使い方（hqAdmin）。本文は GAS の Help.html だけに置く。
+     *   窓口がログインの後に、その人が使える所の分だけ返す（本部配信は本部の方だけ・店内は店内共有を使う店の人だけ＝画面で隠すだけにしない）。
+     *   1回で全部を受け取り、ログインした札ごとにページのメモリに置く（端末には保存しない・サインアウトで消す）。入口に指が乗ったら受け取り始める（先読み）
+     */
+    const HELP_HOSTS_ = { weather: 'help-screen-scroll', instore: 'instore-help', hqAdmin: 'hq-panel-guide' };
+    const HELP_TITLES_ = { weather: '天気情報の見方', instore: '使い方', hqAdmin: '使い方ガイド' };
+    let _help = null;          // { tok, parts }
+    let _helpLoading = null;   // { tok, p }
+    function loadHelp_() {
+      const tok = sessionToken;
+      if (_help && _help.tok === tok) return Promise.resolve(_help.parts);
+      if (_helpLoading && _helpLoading.tok === tok) return _helpLoading.p;
+      const p = callGAS('getHelp').then(function (r) {
+        const parts = r && r.parts && typeof r.parts === 'object' && !Array.isArray(r.parts) ? r.parts : null;
+        if (!parts) throw new Error((r && r.error) || '説明を読めませんでした。時間をおいて、もう一度お試しください。');
+        if (sessionToken === tok) _help = { tok: tok, parts: parts };
+        return parts;
+      });
+      const mine = { tok: tok, p: p };
+      _helpLoading = mine;
+      p.then(function () { if (_helpLoading === mine) _helpLoading = null; }, function () { if (_helpLoading === mine) _helpLoading = null; });
+      return p;
+    }
+    /** 先読み（入口に指が乗った・押し始めた・選んだ）。失敗は開いたときに出す */
+    window.prefetchHelp_ = function () { if (sessionToken && Date.now() < sessionExpiry) loadHelp_().catch(function () {}); };
+    /** 説明の本文を入れる（0.3 秒を超えたらハチ・やり直せば直る失敗は「もう一度」）。入れてあれば何もしない */
+    window.fillHelp_ = async function (name) {
+      const host = document.getElementById(HELP_HOSTS_[name] || '');
+      if (!host) return;
+      const tok = sessionToken;
+      if (host.__helpTok === tok && host.childNodes.length) return;
+      if (!(_help && _help.tok === tok)) waitIn_(host, '読み込んでいます…');
+      try {
+        const parts = await loadHelp_();
+        if (sessionToken !== tok) return;
+        if (host._beeWait) host._beeWait.end();
+        const html = typeof parts[name] === 'string' ? parts[name] : '';
+        if (html) host.innerHTML = html;   // 窓口の Help.html（原本）の本文だけ。利用者の入力は入らない
+        else { host.textContent = ''; host.appendChild(el_('div', 'p-4 text-sm text-slate-500', 'この説明は、このアカウントでは表示できません。')); }
+        host.__helpTok = tok;
+      } catch (e) {
+        if (failIn_(host, e, HELP_TITLES_[name] + 'を読み込めませんでした', function () { window.fillHelp_(name); })) return;
+        if (host._beeWait) host._beeWait.end();
+        host.textContent = '';
+        host.appendChild(el_('div', 'p-4 text-sm text-red-600', HELP_TITLES_[name] + 'を読み込めませんでした：' + String((e && e.message) || e)));
+      }
+    };
+    /** サインアウト・別の人: 写しと入れた本文を捨てる */
+    function forgetHelp_() {
+      _help = null; _helpLoading = null;
+      Object.keys(HELP_HOSTS_).forEach(function (k) {
+        const host = document.getElementById(HELP_HOSTS_[k]);
+        if (!host) return;
+        if (host._beeWait) host._beeWait.end();
+        host.textContent = ''; host.__helpTok = null;
+      });
+    }
 
     // スマレコ利用ガイドの本文はサーバー（GASの Guide.html＝唯一の原本）から取得する。
     // 公開される配信HTMLには本文を置かない方針のため、初回表示時に一度だけ読み込む。
@@ -4164,10 +3980,10 @@
     }
 
     /** v88.16: 窓口の Guide.html の節「待つ間のハチの絵」に、選ぶ所と見本の入口を入れて見せる（部品が読めない端末では出さない）。
-     *   前の Guide.html（その節が無い）なら、いちばん下に節ごと足す */
+     *   v88.20: その節が無い前の Guide.html のときに画面が足していた本文は消した（ガイドの字を公開の画面に置かない） */
     function fillGuideBee_(root) {
       const sec = root.querySelector('#sec-bee'), slot = root.querySelector('#guide-bee-slot');
-      if (!sec || !slot) { addGuideBeeSection_(root); return; }
+      if (!sec || !slot) return;
       if (!mb_() || slot.childNodes.length) return;
       beeGuideParts_(slot);
       sec.hidden = false;
@@ -4355,27 +4171,6 @@
         try { btn.focus({ preventScroll: true }); } catch (_) { /* 古い端末は focus の引数を受けない */ }
       });
       mo.observe(scr, { attributes: true, attributeFilter: ['class'] });
-    }
-
-    /** v88.16: 前の Guide.html（ハチの節が無い）のときだけ: いちばん下に節「待つ間のハチの絵」と、もくじの1行を足す。字は全部 textContent */
-    function addGuideBeeSection_(root) {
-      if (!root || document.getElementById('sec-bee')) return;
-      const box = root.querySelector('.container') || root;
-      const sec = el_('section'); sec.id = 'sec-bee';
-      const h2 = el_('h2'); h2.appendChild(el_('span', 'sec-num', '14')); h2.appendChild(document.createTextNode(' 待つ間のハチの絵'));
-      sec.appendChild(h2);
-      sec.appendChild(el_('p', '', '読み込みや送信に 0.3 秒より長くかかると、字の横にハチが出ます。出るたびに、8 の字に飛ぶ〈半分〉・花の蜜を吸う〈2 割〉・はちみつを運ぶ〈2 割〉・お昼寝〈1 割〉のどれかで動きます。8 秒を超えると、字の下が「時間がかかっています」に替わります。'));
-      sec.appendChild(el_('p', '', '読み込みが 30 秒たっても終わらないときは待つのをやめて、困ったハチと理由と「もう一度」を出します。送信・保存は途中で止めません。'));
-      beeGuideParts_(sec);
-      sec.appendChild(el_('p', 'bee-note', '選んだ絵は、この端末のブラウザに覚えます。店の PC はみんなで使うので、選びは店の PC ごとに効きます。'));
-      box.appendChild(sec);
-      const toc = root.querySelector('.toc-grid');
-      if (toc) {
-        const a = el_('a'); a.href = '#sec-bee';
-        a.appendChild(el_('span', 'num', '14')); a.appendChild(document.createTextNode('待つ間のハチ'));
-        a.addEventListener('click', function (ev) { ev.preventDefault(); window.scrollToManualSection('sec-bee'); });
-        toc.appendChild(a);
-      }
     }
 
     /** v88.16: 右上のメニューの「待つ間のハチの絵」（選ぶ所と見本の入口）。メニューを最初に開いたときに作る */
@@ -5782,6 +5577,7 @@
         panel.classList.toggle('hidden', !active);
       });
       if (tab === 'list') window.loadHQAlertList();
+      if (tab === 'guide') window.fillHelp_('hqAdmin');   // v88.20: 本文は窓口から（本部の方にだけ返る）
     };
 
     // ① 即時通知送信
@@ -6327,7 +6123,7 @@
     };
 
     // v76.2: 画面に表示するバージョン。リリースのたびにここを上げる
-    const APP_VERSION = 'v88.19';
+    const APP_VERSION = 'v88.20';
 
     // v79.1: このフロントが正しく動くために必要なサーバー（GAS）の最低版数。
     //   サーバー側に関数を足したら、その版数をここに書く。古ければ画面で警告する。
@@ -6556,7 +6352,7 @@
     //   重ねる画面は osechi-screen（階層1）・osechi-sub（階層2）・osechi-dialog（階層4）。戻る操作はこの表の規則のまま閉じる。
     // ============================================================
     const OSECHI_API_URL = 'https://script.google.com/macros/s/AKfycbxRU2wxPUO2B9c-t8FM5HEmsEgbpOBtiaDq4kCzpTJeh_DD9mhU-y-OIGHgoC8u_4E/exec';
-    const OSECHI_JS_VERSION = 'osechi-ui-2026-12-07a';   // osechi.js の OSECHI_UI_BUILD と同じ値（古い osechi.js を端末に残さない）
+    const OSECHI_JS_VERSION = 'osechi-ui-2026-12-17a';   // osechi.js の OSECHI_UI_BUILD と同じ値（古い osechi.js を端末に残さない）
     var _osechiProfile = null;
     var _osechiLoading = null;
     var _osechiResumeTried = false;
