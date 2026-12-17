@@ -57,7 +57,7 @@
   'use strict';
 
   // ===== 版・定数 =====
-  var OSECHI_UI_BUILD = 'osechi-ui-2026-12-07a';
+  var OSECHI_UI_BUILD = 'osechi-ui-2026-12-17a';
   var SESSION_KEY = 'osechi_session_v1';        // sessionStorage（このタブだけ・閉じれば消える）
   var LAST_DONE_KEY = 'osechi_last_done_v1';    // sessionStorage（直前の受付番号だけ）
   var DRAFT_DB = 'osechi_drafts_v1';            // IndexedDB（作りかけ・12時間）
@@ -134,7 +134,9 @@
     // 申込書ごとの、まとめて取消（本部だけ・2026-11-01）: submissionId で何回送っても1回（注文ごとに窓口が見分ける）。50件で数秒＝待ちを長めに
     cancelOrders: { timeoutMs: 120000, retryNetwork: true },
     // 未払いの予約（§30・2026-12-07）: 支払い済みにする／未払いに戻す。submissionId で何回送っても1回（同じ状態なら書かない）＝通信の失敗で1回送り直してよい
-    setPaid: { timeoutMs: 30000, retryNetwork: true }
+    setPaid: { timeoutMs: 30000, retryNetwork: true },
+    // 利用ガイド（2026-12-17）: 本文と図を読むだけ＝通信の失敗で1回送り直してよい
+    getGuide: { timeoutMs: 20000, retryNetwork: true }
   };
   var BULK_CANCEL_MAX = 50;   // 本部がまとめて取り消せる件数（1回の操作で・窓口の BULK_CANCEL_MAX_ と同じ）
   var DEFAULT_ACTION_OPTS = { timeoutMs: 30000, retryNetwork: false };
@@ -149,7 +151,7 @@
     exportReport: '報告用 Excel', exportCsv: 'CSV', exportProduction: '店内受注品一覧 Excel', exportAllOrders: '全店の注文 Excel', logPrint: '印刷の記録',
     adminStatus: '管理の件数', adminExportNow: '管理の転記',
     setItemStatus: '商品を止める・戻す', setAcceptPause: '受付を止める・再開', listChanges: '確定後の変更を読む', confirmChange: '変更を確認した',
-    cancelOrders: 'まとめて取り消す', setPaid: '支払い済みにする・戻す'
+    cancelOrders: 'まとめて取り消す', setPaid: '支払い済みにする・戻す', getGuide: '利用ガイドを読む'
   };
   // 返事の ms の部分の呼び名（窓口の中の内訳）
   var MS_PART_LABELS = { auth: 'ログインの確かめ', session: 'スマレコへの問い合わせ', cfg: '設定', read: '注文を読む', build: '表を作る', lock: '順番待ち', write: '書く', metrics: '計測', audit: '記録', changes: '確定後の変更を探す' };
@@ -157,6 +159,9 @@
   //   個人情報なし（商品の番号・状態・受付期間・店の名前）・端末に保存しない。人（メール）・区分・店が同じときだけ使う。
   //   売り切れ・受付期間は、送るときに窓口が必ず確かめる（古い設定のまま送っても断られる）＝先に出しても危ないことは無い
   var CfgMemo = null;
+  // 利用ガイド（getGuide・2026-12-17）のページのメモリ {key, data} と、受け取り中の約束 {key, p}。人・区分・店が同じときだけ使う。
+  //   本文と図だけ（個人情報なし）・端末に保存しない。サインアウト・使えないアカウントで捨てる
+  var GuideMemo = null, GuideLoading = null;
   var DeferHooked = null;   // 入力の画面の枠に「欄を離れたら、裏で届いた設定を当てる」を付けたか（2026-11-01）
   // 似た注文の確認を先に済ませる（2026-10-31）: 入力が落ち着いてから始める・1つの注文の画面で先に確かめるのは6回まで
   var PRECHECK_DELAY_MS = 900, PRECHECK_MAX = 6;
@@ -1919,6 +1924,10 @@
     '@keyframes osechiLand{0%{background:#dbeafe;box-shadow:inset 0 0 0 4px #93c5fd}100%{background:#fff;box-shadow:inset 0 0 0 0 rgba(147,197,253,0)}}',   // 内側の輪（節は描くのを省ける形＝外へ出る輪は切れる）
     '.osechi-gwrap>.osechi-btn{width:fit-content;min-width:240px;margin:18px auto 0}',   // 広い画面で横長に伸ばさない
     '.osechi-gcredit{font-size:12px;color:#6b7280;text-align:right;margin:14px 2px 0}',
+    '.osechi-gwait{min-height:min(60vh,520px);--mb-place-min:min(60vh,520px);display:flex;flex-direction:column;justify-content:center}',   // 受け取るまでの待ち（本文の真ん中にミツバチ）
+    '.osechi-gwait-txt{text-align:center;font-size:18px;color:#4b5563}',
+    '.osechi-gfail{max-width:520px;margin:24px auto;text-align:center;font-size:17px;line-height:1.6}',
+    '.osechi-gfail-t{font-weight:900;color:#5a1019;font-size:19px}',
     '@media (max-width:760px){',
     '  .osechi-grow{flex-direction:column}',
     '  .osechi-gnav{flex:0 0 auto;display:flex;align-items:center;gap:6px;overflow-x:auto;overflow-y:hidden;border-right:0;border-bottom:2px solid #e6dccd;padding:6px 8px;white-space:nowrap}',
@@ -2282,7 +2291,7 @@
       clearResumeMark();
       draftForgetAll();
       forgetListMemory();   // 受注状況のページのメモリ（お客様の情報）も捨てる
-      CfgMemo = null;
+      CfgMemo = null; GuideMemo = null; GuideLoading = null;
       CHG.data = null;      // 確定後の変更の一覧（お客様の氏名を含む）も捨てる
     }
     renderMessage({ tone: 'error', title: e && e.code === 'AUTH_DENIED' ? 'このアカウントでは使えません' : 'ログインの確認ができません', text: (e && e.message) || DEFAULT_MESSAGES.AUTH_REQUIRED });
@@ -2351,7 +2360,7 @@
   /** 後片付け。discard＝サインアウト（作りかけを保存し直さない＝消したあとに書き戻さない） */
   function teardown(discard) {
     if (S.phase === 'review' && !discard) saveDraftNow();
-    if (discard) { S.form = null; S.pending = null; S.discarded = true; forgetListMemory(); CfgMemo = null; CHG.data = null; }
+    if (discard) { S.form = null; S.pending = null; S.discarded = true; forgetListMemory(); CfgMemo = null; GuideMemo = null; GuideLoading = null; CHG.data = null; }
     stopConfigWatch();
     dropPrecheck();
     if (S.layer && S.layer.kind === 'busy' && S.layer.cancelable && S.layer.onCancel) { try { S.layer.onCancel(); } catch (e) { /* 何もしない */ } }
@@ -2569,7 +2578,8 @@
     clear(c);
     var sub = h('span', { 'class': 'osechi-htitle-sub', text: '確認しています…' });
     // 利用ガイドの入口は右上（名前は「おせち受注利用ガイド」・帯は短く「利用ガイド」＝2026-11-12 PO の名前の決まり）
-    var guide = h('button', { type: 'button', 'class': 'osechi-hbtn', 'data-act': 'guide', 'aria-label': 'おせち受注利用ガイドを開く', text: '利用ガイド', on: { click: showGuide } });
+    var guide = h('button', { type: 'button', 'class': 'osechi-hbtn', 'data-act': 'guide', 'aria-label': 'おせち受注利用ガイドを開く', text: '利用ガイド',
+      on: { click: showGuide, pointerenter: prefetchGuide, pointerdown: prefetchGuide, focus: prefetchGuide } });   // 指が乗ったら受け取り始める（先読み）
     var views = h('div', { 'class': 'osechi-views osechi-hidden', 'data-step': 'views', role: 'group', 'aria-label': 'おせち受注の中の切り替え' });
     var wrap = h('div', { 'class': 'osechi-wrap' });
     var body = h('div', { 'class': 'osechi-body' }, wrap);
@@ -4823,519 +4833,65 @@
     scrollTop();
   }
 
-  // ===== おせち受注利用ガイド（2026-12-04・図が先、文は短く）。階層2（#osechi-sub）に出し、戻る操作で閉じる =====
-  //   節ごとに、まず図（画面の地図・流れ・押す所に番号）→ 1行 → 番号の説明 → 「くわしく」（はじめ閉じる＝前の版の手順と決まりを、そのまま全部）
-  //   図は SVG（svgEl＝許可した要素と属性だけ・字は textContent）。図の中は作り物のデータだけ（見本 花子・A店・20261118-101530 ほか）
-  //   左の目次と本文はつながる（押すと滑って移り、着いた節が薄い青で光る・送ると今の節に印）。本部だけの節は、店のアカウント・店長には出さない
-  var GC = {
-    ink: '#1f2328', sub: '#4b5563', red: '#8f1d2c', redD: '#5a1019', gold: '#c9a227', cream: '#faf6ef', line: '#d8c8b2', white: '#ffffff',
-    green: '#2e7d32', greenL: '#e3f4e5', purple: '#6941c6', purpleL: '#efe6ff', warn: '#d9a400', warnL: '#fff7d6',
-    err: '#c62828', errL: '#fde8e8', nh: '#fff4c2', blue: '#1d4ed8', blueL: '#eef5ff', blueM: '#84adff', gray: '#f3f4f6', grayM: '#9ca3af', tab: '#f3ece2', bar: '#d1d5db'
-  };
-  var GFW = 340;   // 図の幅（viewBox）。スマホ 375 の幅で、ほぼ等倍（字 14 → 約 14px）
-  /** 図の字（縦は真ん中で合わせる） */
-  function gt(x, y, s, o) {
-    o = o || {};
-    return svgEl('text', { x: x, y: y, 'font-size': o.fs || 14, 'font-weight': o.b ? 'bold' : null, 'font-style': o.i ? 'italic' : null,
-      fill: o.c || GC.ink, 'text-anchor': o.a || 'start', 'dominant-baseline': 'central', text: s });
-  }
-  /** 四角（飾り） */
-  function gr(x, y, w, hh, o) {
-    o = o || {};
-    return svgEl('rect', { x: x, y: y, width: w, height: hh, rx: o.rx == null ? 8 : o.rx, fill: o.f || GC.white, stroke: o.s || 'none',
-      'stroke-width': o.sw || 1.5, 'stroke-dasharray': o.dash || null });
-  }
-  /** 字の入った箱（字は箱の中に収める＝試験で数える）。t は1行か行の配列か null。o.kids で箱の中に別の物を置ける */
-  function gb(x, y, w, hh, t, o) {
-    o = o || {};
-    var ls = (t == null || t === '') ? [] : (Array.isArray(t) ? t : [t]);
-    var fs = o.fs || 14, lh = o.lh || Math.round(fs * 1.35);
-    var start = o.a === 'start', cx = start ? x + 10 : x + w / 2;
-    var kids = [gr(x, y, w, hh, { rx: o.rx, f: o.f || GC.white, s: o.s || GC.line, sw: o.sw, dash: o.dash })];
-    ls.forEach(function (s, i) {
-      kids.push(gt(cx, y + hh / 2 + (i - (ls.length - 1) / 2) * lh, s, { fs: fs, b: o.bs ? o.bs[i] : o.b, i: o.i, c: o.cs ? o.cs[i] : o.c, a: start ? 'start' : 'middle' }));
+  // ===== おせち受注利用ガイド（2026-12-04 図が先・2026-12-17 本文と図は窓口から）。階層2（#osechi-sub）に出し、戻る操作で閉じる =====
+  //   本文と図は、窓口の getGuide がログインの後に返す（公開の画面に置かない）。本部だけの節は、窓口が本部の方にだけ返す（画面では選ばない）
+  //   節ごとに、まず図（画面の地図・流れ・押す所に番号）→ 1行 → 番号の説明 → 「くわしく」（はじめ閉じる）
+  //   図は窓口が返す形（[要素, 属性, 字か子]）を svgEl（許可した要素と属性だけ・字は textContent）で組む。決まりの外の物が1つでもあれば、その図は出さない
+  //   受け取りは「利用ガイド」の釦に指が乗ったら始め（先読み）、ページのメモリに置く（GuideMemo）＝2回目からはすぐ開く
+  //   左の目次と本文はつながる（押すと滑って移り、着いた節が薄い青で光る・送ると今の節に印）
+  var GUIDE_STEP = { order: 'guide', list: 'guide-list' };
+  var GUIDE_ID_RE = /^[a-z0-9_-]{1,24}$/;
+  var GUIDE_FIG_MAX = 4000;   // 1つの図の要素の数の上限（返事が壊れていても固まらない）
+  function guideText(v, max) { return (typeof v === 'string' && v.length <= max) ? v : null; }
+  /** 窓口の返事を、決まった形だけ受ける（違えば null）。図の中身は描くときに1つずつ確かめる */
+  function sanitizeGuide(g) {
+    if (!g || typeof g !== 'object' || !Array.isArray(g.parts) || !Array.isArray(g.sections) || g.sections.length > 80) return null;
+    var parts = [], seen = {}, secs = [];
+    g.parts.forEach(function (p) {
+      if (!p || !Object.prototype.hasOwnProperty.call(GUIDE_STEP, p.id) || guideText(p.title, 40) === null) return;
+      parts.push({ id: p.id, title: p.title, step: GUIDE_STEP[p.id] });
     });
-    return svgEl('g', { 'data-kind': 'box' }, kids.concat(o.kids || []));
+    var ok = g.sections.every(function (s) {
+      if (!s || typeof s !== 'object' || !GUIDE_ID_RE.test(str(s.id)) || seen[s.id] || !Object.prototype.hasOwnProperty.call(GUIDE_STEP, s.part)) return false;
+      var f = s.fig;
+      if (!f || typeof f !== 'object' || !Array.isArray(f.kids) || !(f.w > 0 && f.w <= 2000) || !(f.h > 0 && f.h <= 4000)) return false;
+      var t = guideText(s.title, 60), lead = guideText(s.lead, 300), more = guideText(s.more, 6000);
+      var legend = s.legend == null ? [] : s.legend;
+      if (t === null || lead === null || more === null || !Array.isArray(legend) || legend.length > 12 || !legend.every(function (x) { return guideText(x, 300) !== null; })) return false;
+      seen[s.id] = 1;
+      secs.push({ id: s.id, part: s.part, hq: s.hq === true, title: t, lead: lead, more: more, legend: legend.length ? legend.slice() : null, fig: { w: Number(f.w), h: Number(f.h), kids: f.kids } });
+      return true;
+    });
+    return ok && parts.length ? { parts: parts, sections: secs } : null;
   }
-  /** 押す所の番号（黒い丸に白い数字・下の説明の番号と同じ） */
-  function gn(cx, cy, n) {
-    return svgEl('g', { 'data-kind': 'badge' }, [
-      svgEl('circle', { cx: cx, cy: cy, r: 11, fill: GC.ink, stroke: GC.white, 'stroke-width': 2 }),
-      gt(cx, cy + 0.5, String(n), { fs: 14, b: true, c: GC.white, a: 'middle' })
-    ]);
-  }
-  /** 矢印 */
-  function ga(x1, y1, x2, y2, o) {
-    o = o || {};
-    var c = o.c || GC.sub, ang = Math.atan2(y2 - y1, x2 - x1), L = 9, W = 5;
-    var p = function (v) { return Math.round(v * 10) / 10; };
-    var bx = x2 - L * Math.cos(ang), by = y2 - L * Math.sin(ang);
-    var pts = [p(x2) + ',' + p(y2), p(bx + W * Math.sin(ang)) + ',' + p(by - W * Math.cos(ang)), p(bx - W * Math.sin(ang)) + ',' + p(by + W * Math.cos(ang))].join(' ');
-    return svgEl('g', { 'data-kind': 'arrow' }, [
-      svgEl('line', { x1: x1, y1: y1, x2: p(bx), y2: p(by), stroke: c, 'stroke-width': o.w || 2.5, 'stroke-linecap': 'round' }),
-      svgEl('polygon', { points: pts, fill: c })
-    ]);
-  }
-  function gline(x1, y1, x2, y2, c, w) { return svgEl('line', { x1: x1, y1: y1, x2: x2, y2: y2, stroke: c || GC.sub, 'stroke-width': w || 2, 'stroke-linecap': 'round' }); }
-  function gcheck(x, y, c) { return svgEl('polyline', { points: x + ',' + (y + 6) + ' ' + (x + 5) + ',' + (y + 11) + ' ' + (x + 13) + ',' + y, fill: 'none', stroke: c || GC.blue, 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }); }
-  function gbars(x, y, n, step, widths) {
-    var out = [];
-    for (var i = 0; i < n; i++) out.push(gr(x, y + i * step, widths[i % widths.length], 7, { rx: 3, f: GC.bar }));
-    return out;
-  }
-  /** 表の見出しの箱・中身の箱 */
-  function ghd(x, y, w, hh, t) { return gb(x, y, w, hh, t, { f: GC.redD, s: GC.redD, c: GC.white, b: true, rx: 0 }); }
-  function gcell(x, y, w, hh, t, o) { o = o || {}; o.rx = 0; o.s = o.s || GC.line; return gb(x, y, w, hh, t, o); }
-
-  // 節ごとの図（[高さ, 作る関数]）。どれも幅 340・作り物のデータだけ
-  var GF = {
-    map: [264, function () {
-      return [
-        gr(2, 26, 336, 234, { rx: 12, f: GC.cream, s: GC.line }),
-        gr(2, 26, 336, 44, { rx: 12, f: GC.red }), gr(2, 50, 336, 20, { rx: 0, f: GC.red }),
-        gb(10, 35, 64, 26, '← 戻る', { s: GC.white, b: true }),
-        gb(80, 35, 60, 26, '↑ TOP', { s: GC.white, b: true }),
-        gt(148, 48, 'おせち受注', { fs: 15, b: true, c: GC.white }),
-        gb(246, 35, 84, 26, '利用ガイド', { s: GC.white }),
-        gn(42, 13, 1), gn(110, 13, 2),
-        gb(14, 80, 152, 34, '注文を入れる', { s: GC.red, sw: 2.5, b: true }),
-        gb(174, 80, 152, 34, '受注状況', { f: GC.tab }),
-        gn(20, 82, 3),
-        gr(14, 124, 312, 128, { rx: 12, f: GC.white, s: GC.line }),
-        gb(30, 138, 280, 46, '注文書を撮影して読み取る', { f: GC.red, s: GC.red, c: GC.white, b: true, fs: 15 }),
-        gn(36, 140, 4),
-        gb(30, 192, 280, 34, 'アルバムの写真から読み取る', {}),
-        gt(170, 240, '写真なしで、手で入力する', { a: 'middle', c: GC.blue })
-      ];
-    }],
-    shoot: [172, function () {
-      return [
-        gb(14, 40, 96, 72, ['注文書を', '撮影して', '読み取る'], { f: GC.red, s: GC.red, c: GC.white, b: true, lh: 19 }),
-        gn(18, 42, 1),
-        ga(114, 76, 132, 76),
-        gr(132, 4, 100, 142, { rx: 6, f: 'none', s: GC.gold, sw: 2.5, dash: '6 4' }),
-        gr(140, 12, 84, 126, { rx: 3, f: GC.white, s: GC.ink }),
-        gt(182, 26, '申込書', { a: 'middle', b: true })
-      ].concat(gbars(150, 42, 7, 13, [64, 48, 60, 40, 56, 30, 50]), [
-        gt(182, 160, '全体を真上から', { a: 'middle', b: true }),
-        gn(138, 14, 2),
-        ga(236, 76, 254, 76),
-        gb(258, 40, 76, 72, ['AI が', '読み取る'], { f: GC.blueL, s: GC.blueM, b: true, lh: 20 }),
-        gn(264, 42, 3)
-      ]);
-    }],
-    review: [196, function () {
-      return [
-        gr(8, 8, 150, 150, { rx: 4, f: GC.white, s: GC.ink }),
-        gt(83, 26, '申込書', { a: 'middle', b: true }),
-        gline(16, 40, 150, 40, GC.line, 1.5),
-        gt(18, 62, '3番 見本おせち'),
-        gt(18, 92, '店渡し 2', { fs: 15, b: true, c: GC.blue }),
-        gt(18, 122, '宅配 1', { fs: 15, b: true, c: GC.blue }),
-        ga(160, 80, 182, 80), ga(182, 96, 160, 96),
-        gr(184, 8, 150, 150, { rx: 10, f: GC.cream, s: GC.line }),
-        gb(184, 8, 150, 28, '画面', { f: GC.red, s: GC.red, c: GC.white, b: true, rx: 10 }),
-        gt(194, 62, '3番 見本おせち'),
-        gt(194, 92, '店渡し'), gb(262, 78, 62, 28, '2', { s: GC.ink, b: true, fs: 15 }),
-        gt(194, 122, '宅配'), gb(262, 108, 62, 28, '1', { s: GC.ink, b: true, fs: 15 }),
-        gb(70, 166, 200, 28, '違う所だけ直す', { f: GC.warnL, s: GC.warn, b: true })
-      ];
-    }],
-    dates: [184, function () {
-      return [
-        gt(8, 12, '数が空のとき', { b: true, c: GC.sub }),
-        gb(6, 24, 64, 32, '注文数', { f: GC.tab }), gb(74, 24, 40, 32, null, { s: GC.ink }),
-        ga(118, 40, 134, 40),
-        gb(138, 24, 80, 32, '受注なし', { f: GC.gray, s: GC.grayM, c: GC.sub }),
-        gb(226, 24, 52, 32, '12/30', { s: GC.grayM, dash: '4 3', c: GC.grayM }),
-        gb(284, 24, 52, 32, '12/31', { s: GC.grayM, dash: '4 3', c: GC.grayM }),
-        gt(8, 72, '注文数を入れると', { b: true, c: GC.sub }),
-        gb(6, 84, 64, 32, '注文数', { f: GC.tab }), gb(74, 84, 40, 32, '3', { s: GC.ink, b: true, fs: 15 }),
-        ga(118, 100, 134, 100),
-        gb(138, 84, 96, 32, '12/30 ✓', { f: GC.purpleL, s: GC.purple, b: true }),
-        gb(240, 84, 96, 32, '12/31 ✓', { f: GC.purpleL, s: GC.purple, b: true }),
-        gt(8, 132, '2日以上なら、日ごとの個数', { b: true, c: GC.sub }),
-        gb(6, 144, 160, 32, '12/30 の個数 2', { s: GC.purple }),
-        gb(174, 144, 160, 32, '12/31 の個数 1', { s: GC.purple })
-      ];
-    }],
-    store: [172, function () {
-      return [
-        gt(86, 12, '店のアカウント・店長', { a: 'middle', b: true, c: GC.sub }),
-        gb(6, 26, 160, 40, 'A店（自分の店）', { f: GC.greenL, s: GC.green, b: true }),
-        gt(86, 80, '決まっている', { a: 'middle', c: GC.sub }),
-        gt(254, 12, '本部の方', { a: 'middle', b: true, c: GC.blue }),
-        gb(174, 26, 160, 40, 'B店 ▼', { s: GC.ink, b: true }),
-        gt(254, 80, '違えば選び直す', { a: 'middle', c: GC.sub }),
-        gt(8, 108, '受付係員', { b: true }),
-        gb(6, 122, 160, 40, '記載なし', { s: GC.ink }),
-        gb(174, 122, 160, 40, ['書いていなければ', 'このまま送る'], { f: GC.cream, s: 'none', lh: 18, c: GC.sub })
-      ];
-    }],
-    accepted: [214, function () {
-      return [
-        gr(6, 8, 150, 112, { rx: 4, f: GC.white, s: GC.ink }),
-        gt(81, 24, '申込書の右下', { a: 'middle', c: GC.sub })
-      ].concat(gbars(16, 40, 3, 12, [120, 90, 110]), [
-        gb(52, 80, 98, 30, '承り日 11/18', { f: 'none', s: GC.purple, sw: 2.5, rx: 15, b: true }),
-        ga(160, 64, 178, 64),
-        gr(182, 8, 152, 112, { rx: 10, f: GC.cream, s: GC.line }),
-        gt(192, 26, '承り日', { b: true }),
-        gb(192, 38, 132, 32, '11/18（水）', { s: GC.ink, b: true }),
-        gb(192, 78, 132, 32, 'この日でよい', { f: GC.red, s: GC.red, c: GC.white, b: true }),
-        gt(8, 138, '集計は承り日の締めの期間', { b: true, c: GC.sub }),
-        gline(20, 168, 320, 168, GC.grayM, 2),
-        svgEl('line', { x1: 44, y1: 168, x2: 290, y2: 168, stroke: GC.purple, 'stroke-width': 6, 'stroke-linecap': 'round' }),
-        gline(44, 158, 44, 178, GC.ink, 2), gline(290, 158, 290, 178, GC.ink, 2),
-        svgEl('circle', { cx: 170, cy: 168, r: 7, fill: GC.white, stroke: GC.purple, 'stroke-width': 3 }),
-        gb(8, 182, 72, 26, '11/13〆', {}),
-        gt(170, 194, '11/18', { a: 'middle', b: true, c: GC.purple }),
-        gb(244, 182, 90, 26, '11/20〆', { f: GC.purpleL, s: GC.purple, b: true })
-      ]);
-    }],
-    nh: [178, function () {
-      return [
-        gb(6, 8, 328, 40, '12番 見本オードブル', { a: 'start', kids: [gb(266, 14, 60, 28, '1', { s: GC.ink, b: true })] }),
-        gb(6, 58, 328, 72, null, { f: GC.nh, s: GC.err, sw: 2.5, kids: [
-          svgEl('polygon', { points: '16,92 28,70 40,92', fill: GC.err }),
-          gt(28, 85, '!', { a: 'middle', c: GC.white, b: true }),
-          gt(48, 80, '15番 見本おせち 三段', { b: true }),
-          gt(48, 106, 'この店では取り扱いなし', { b: true, c: GC.err }),
-          gb(266, 70, 60, 28, '1', { s: GC.err, sw: 2, b: true })
-        ] }),
-        ga(296, 132, 296, 140, { c: GC.err }),
-        gb(6, 142, 328, 32, '数量を消すか、別の商品をご案内', { s: GC.err, c: GC.err, b: true })
-      ];
-    }],
-    send: [220, function () {
-      return [
-        gb(6, 8, 150, 38, 'この内容で送信', { f: GC.red, s: GC.red, c: GC.white, b: true }),
-        ga(81, 48, 81, 64),
-        gb(6, 66, 150, 50, ['黄色の注意', 'お客様に確かめる'], { f: GC.warnL, s: GC.warn, lh: 18, bs: [true, false] }),
-        ga(81, 118, 81, 134),
-        gb(6, 136, 150, 50, ['確認したうえで', 'このまま送る'], { s: GC.red, sw: 2.5, b: true, lh: 18 }),
-        gt(252, 18, '似た注文があれば', { a: 'middle', b: true, c: GC.sub }),
-        gb(170, 34, 164, 34, '上書き', {}),
-        gb(170, 74, 164, 34, '別の注文として受注する', {}),
-        gb(170, 114, 164, 34, 'やめる', {}),
-        gb(170, 162, 164, 50, ['商品の注意は赤い枠', '押すとその欄へ'], { s: GC.err, lh: 18 })
-      ];
-    }],
-    unpaid: [216, function () {
-      return [
-        gr(6, 6, 328, 118, { rx: 10, f: GC.errL, s: GC.err, sw: 2 }),
-        gr(16, 16, 22, 22, { rx: 4, f: GC.white, s: GC.err, sw: 2 }), gcheck(20, 20, GC.err),
-        gt(46, 27, '未払いで予約', { b: true, fs: 15 }),
-        gb(16, 46, 132, 32, 'ネットスーパー', { f: GC.err, s: GC.err, c: GC.white, b: true }),
-        gb(154, 46, 104, 32, 'お取り置き', {}),
-        gb(16, 86, 308, 30, 'この内容で送信', { f: GC.red, s: GC.red, c: GC.white, b: true }),
-        gn(322, 27, 1), gn(272, 62, 2),
-        gb(6, 134, 328, 78, null, { kids: [
-          gt(16, 152, '見本 花子', { b: true }),
-          gb(96, 140, 176, 24, '未払い（ネットスーパー）', { f: GC.err, s: GC.err, c: GC.white, b: true, fs: 13 }),
-          gb(16, 172, 128, 32, '支払い済みにする', { s: GC.red, sw: 2, c: GC.red, b: true, fs: 13 }),
-          ga(148, 188, 164, 188),
-          gb(168, 172, 160, 32, '支払い済み 12/7 10:30', { f: GC.blueL, s: GC.blue, c: GC.blue, b: true, fs: 13 })
-        ] }),
-        gn(16, 174, 3)
-      ];
-    }],
-    done: [172, function () {
-      return [
-        gb(6, 6, 328, 160, null, { rx: 14, kids: [
-          gt(170, 28, '受け付けました', { a: 'middle', b: true, fs: 17 }),
-          gt(170, 54, '受付番号', { a: 'middle', c: GC.sub }),
-          gb(50, 66, 240, 40, '20261118-101530', { f: GC.cream, s: GC.gold, b: true, fs: 20 }),
-          gb(40, 118, 260, 36, '次の注文を撮影する', { f: GC.red, s: GC.red, c: GC.white, b: true })
-        ] })
-      ];
-    }],
-    rules: [190, function () {
-      var t = function (x, y, a, b, f, s) { return gb(x, y, 162, 54, [a, b], { f: f, s: s, bs: [true, false], lh: 20 }); };
-      return [
-        t(6, 8, '1枚＝1件', '申込書ごとに1件', GC.white, GC.ink),
-        t(172, 8, '赤い帯', '受付停止中は送れない', GC.errL, GC.err),
-        t(6, 68, '売り切れ', '数を入れられない', GC.gray, GC.grayM),
-        t(172, 68, '要電話確認', '電話で確かめて送る', GC.warnL, GC.warn),
-        t(6, 128, '途中の入力', 'この端末に12時間', GC.blueL, GC.blueM),
-        t(172, 128, '何回押しても', '注文は1件だけ', GC.greenL, GC.green)
-      ];
-    }],
-    listopen: [212, function () {
-      return [
-        gr(2, 2, 336, 206, { rx: 12, f: GC.cream, s: GC.line }),
-        gb(10, 12, 156, 32, '注文を入れる', { f: GC.tab }),
-        gb(174, 12, 156, 32, '受注状況', { s: GC.red, sw: 2.5, b: true }),
-        gn(180, 14, 1),
-        gb(8, 56, 84, 30, '申込書ごと', { f: GC.red, s: GC.red, c: GC.white, b: true }),
-        gb(98, 56, 84, 30, 'おせち集計', {}),
-        gb(188, 56, 64, 30, '店渡', {}),
-        gb(258, 56, 64, 30, '宅配', {}),
-        gb(8, 92, 210, 30, 'サンドイッチ・冷製オードブル', {}),
-        gb(224, 92, 110, 30, '店内受注品一覧', {}),
-        gn(328, 60, 2),
-        gt(10, 152, '本部の方', { b: true, c: GC.blue }),
-        gb(78, 136, 170, 32, '店を選ぶ ▼', { s: GC.ink }),
-        gn(84, 138, 3),
-        gr(8, 178, 326, 24, { rx: 6, f: GC.white, s: GC.line })
-      ].concat(gbars(18, 187, 1, 0, [200]));
-    }],
-    pc: [198, function () {
-      return [
-        gr(2, 2, 336, 194, { rx: 8, f: GC.cream, s: GC.ink, sw: 2 }),
-        gb(8, 10, 40, 26, 'A店', { b: true }),
-        gb(52, 10, 80, 26, '次の締め日', {}),
-        gb(136, 10, 52, 26, 'Excel', {}),
-        gb(192, 10, 44, 26, 'CSV', {}),
-        gb(240, 10, 40, 26, '印刷', {}),
-        gb(284, 10, 48, 26, '探す', {}),
-        gb(8, 42, 324, 24, '切り替え（← → キーでも）', { f: GC.tab }),
-        gr(8, 72, 324, 118, { rx: 4, f: GC.white, s: GC.ink }),
-        gb(8, 72, 324, 26, '列の見出しは上に残る', { f: GC.redD, s: GC.redD, c: GC.white, b: true, rx: 4 })
-      ].concat(gbars(18, 108, 5, 16, [240, 200, 250, 180, 230]), [
-        gb(60, 126, 196, 30, '表は枠の中で動く', { s: GC.blueM, b: true }),
-        ga(318, 132, 318, 106, { c: GC.blue }), ga(318, 150, 318, 180, { c: GC.blue })
-      ]);
-    }],
-    orders: [190, function () {
-      return [
-        gb(6, 8, 328, 116, null, { rx: 10, kids: [
-          gr(16, 20, 20, 20, { rx: 4, s: GC.ink, sw: 2 }), gcheck(19, 24),
-          gt(46, 26, '20261118-101530', { c: GC.sub }),
-          gt(46, 50, '見本 花子', { fs: 15, b: true }),
-          gt(46, 74, '3番 店渡し1・28番 12/31×1'),
-          gb(46, 88, 150, 26, '報告済み・本部で確定', { f: GC.blueL, s: GC.blueM }),
-          gb(244, 18, 82, 36, '直す', { s: GC.red, sw: 2, b: true, c: GC.red }),
-          gb(244, 64, 82, 36, '取り消す', { s: GC.ink })
-        ] }),
-        gn(326, 20, 1), gn(326, 66, 2),
-        gb(6, 138, 200, 40, '選んだ 3 件を取り消す', { s: GC.ink, b: true }),
-        gn(14, 140, 3),
-        gt(214, 158, '← 本部の方', { b: true, c: GC.blue })
-      ];
-    }],
-    search: [196, function () {
-      return [
-        gb(6, 10, 120, 34, 'みほん', { s: GC.ink, b: true, fs: 15 }),
-        gb(6, 54, 120, 34, 'ミホン', { s: GC.ink, b: true, fs: 15 }),
-        gb(6, 98, 120, 34, 'mihon', { s: GC.ink, b: true, fs: 15 }),
-        ga(130, 27, 184, 62), ga(130, 71, 184, 71), ga(130, 115, 184, 80),
-        gb(188, 46, 146, 50, ['ミホン ハナコ', '当たる'], { f: GC.greenL, s: GC.green, bs: [true, false], lh: 20 }),
-        gb(6, 148, 328, 42, ['漢字の氏名（見本 花子）は', '読みでは探せない'], { f: GC.warnL, s: GC.warn, lh: 18 })
-      ];
-    }],
-    edit: [206, function () {
-      return [
-        gb(6, 10, 140, 36, 'ミホン ハナコ', { s: GC.ink, b: true }),
-        ga(150, 28, 168, 28),
-        gb(172, 10, 162, 36, '直す画面', { f: GC.cream }),
-        ga(253, 48, 253, 62),
-        gb(172, 64, 162, 36, '修正を送る', { f: GC.red, s: GC.red, c: GC.white, b: true }),
-        ga(253, 102, 253, 116),
-        gb(172, 118, 162, 36, '一覧に「直しました」', { f: GC.greenL, s: GC.green }),
-        gb(6, 64, 140, 36, '取り消す', { s: GC.ink }),
-        ga(76, 102, 76, 116),
-        gb(6, 118, 140, 36, '理由を入れる', { s: GC.ink, dash: '5 3' }),
-        gb(6, 166, 328, 34, '確定後に直すと、本部に知らされる', { f: GC.warnL, s: GC.warn })
-      ];
-    }],
-    summary: [200, function () {
-      var row = function (y, a, b, c, o) { return [gcell(6, y, 120, 32, a, o), gcell(126, y, 104, 32, b, o), gcell(230, y, 104, 32, c, o)]; };
-      return [ghd(6, 8, 120, 32, '締め日'), ghd(126, 8, 104, 32, '店渡し'), ghd(230, 8, 104, 32, '宅配')]
-        .concat(row(40, '11/13〆', '8', '3'), row(72, '11/20〆', '14', '5'),
-          row(104, '集計中', '18', '7', { s: GC.ink, dash: '5 3', i: true }),
-          row(136, '合計', '18', '7', { f: GC.cream, s: GC.ink, sw: 2.5, b: true }),
-          [gn(16, 120, 1), gn(16, 152, 2), gt(6, 186, '数は累計（その締め日までの合計）', { c: GC.sub })]);
-    }],
-    sand: [154, function () {
-      return [
-        gt(6, 12, '27番 パーティーサンドプレート', { b: true }),
-        ghd(6, 26, 100, 30, '受渡日'), ghd(106, 26, 90, 30, '数'),
-        gcell(6, 56, 100, 30, '12/24'), gcell(106, 56, 90, 30, '3'),
-        gcell(6, 86, 100, 30, '12/25'), gcell(106, 86, 90, 30, '5'),
-        gcell(6, 116, 100, 30, '1/1'), gcell(106, 116, 90, 30, null, { f: GC.gray, kids: [gline(106, 146, 196, 116, GC.grayM, 2)] }),
-        gt(206, 131, '元日営業なしの店', { c: GC.sub })
-      ];
-    }],
-    report: [174, function () {
-      return [
-        gb(6, 8, 328, 40, null, { f: GC.cream, kids: [gt(16, 28, '次の締め日 11/20〆', { b: true }), gt(188, 28, '報告日 11/21', { b: true, c: GC.red })] }),
-        gb(6, 60, 206, 40, '報告用ファイル（Excel）', { f: GC.red, s: GC.red, c: GC.white, b: true }),
-        gb(220, 60, 114, 40, '印刷', { s: GC.ink, b: true }),
-        ga(109, 102, 109, 118),
-        gb(6, 120, 328, 48, ['1回押したら、', '終わるまで待つ（回数に上限）'], { f: GC.warnL, s: GC.warn, lh: 18 })
-      ];
-    }],
-    all: [196, function () {
-      return [
-        gb(6, 8, 130, 34, '全店 ▼', { s: GC.ink, b: true }),
-        gcell(6, 44, 130, 30, '全店', { f: GC.blueL, s: GC.blueM, b: true }),
-        gcell(6, 74, 130, 30, 'A店'), gcell(6, 104, 130, 30, 'B店'), gcell(6, 134, 130, 30, 'C店'),
-        ga(140, 60, 168, 60),
-        ghd(172, 8, 90, 32, '店'), ghd(262, 8, 72, 32, '数'),
-        gcell(172, 40, 90, 32, 'A店'), gcell(262, 40, 72, 32, '10'),
-        gcell(172, 72, 90, 32, 'B店'), gcell(262, 72, 72, 32, '8'),
-        gcell(172, 104, 90, 32, 'C店'), gcell(262, 104, 72, 32, '6'),
-        gcell(172, 136, 90, 32, '合計', { f: GC.cream, s: GC.ink, sw: 2.5, b: true }), gcell(262, 136, 72, 32, '24', { f: GC.cream, s: GC.ink, sw: 2.5, b: true }),
-        gt(6, 184, 'お客様の名前は出さない（店を1つ選ぶと出る）', { c: GC.sub })
-      ];
-    }],
-    prod: [198, function () {
-      var row = function (y, a, b, c) { return gcell(6, y, 328, 30, null, { kids: [gt(16, y + 15, a), gt(220, y + 15, b, { a: 'middle', b: true }), gt(290, y + 15, c, { a: 'middle' })] }); };
-      return [
-        gb(6, 8, 90, 32, '12/30', { f: GC.red, s: GC.red, c: GC.white, b: true }),
-        gb(102, 8, 90, 32, '12/31', {}),
-        gcell(6, 52, 328, 30, null, { f: GC.redD, s: GC.redD, kids: [gt(16, 67, '担当', { c: GC.white, b: true }), gt(220, 67, '数', { a: 'middle', c: GC.white, b: true }), gt(290, 67, '早い受取', { a: 'middle', c: GC.white, b: true })] }),
-        row(82, '惣菜', '12', '10:00'), row(112, '鮮魚', '5', '9:30'), row(142, 'サービスカウンター', '3', '11:00'),
-        gt(6, 188, 'お客様の名前は出さない・A4 横で印刷', { c: GC.sub })
-      ];
-    }],
-    allorders: [178, function () {
-      var xs = [6, 56, 186, 236, 290], ws = [50, 130, 50, 54, 44];
-      var row = function (y, vals, hd) { return vals.map(function (v, i) { return hd ? gcell(xs[i], y, ws[i], 28, v, { f: GC.greenL, s: GC.green, b: true }) : gcell(xs[i], y, ws[i], 28, v); }); };
-      return [
-        gb(6, 8, 328, 38, '全店の注文（Excel）をダウンロード', { s: GC.ink, b: true }),
-        ga(170, 48, 170, 64)
-      ].concat(row(66, ['店', '受付番号', '3番', '20番', '…'], true), row(94, ['A店', '20261118-101530', '1', '', '']), row(122, ['B店', '20261119-093010', '', '2', '']),
-        [gt(6, 166, '1行＝1件の注文・取消を除く', { c: GC.sub })]);
-    }],
-    changes: [204, function () {
-      return [
-        gb(6, 8, 328, 40, '！締め後の変更 2 件', { f: GC.warnL, s: GC.err, sw: 2.5, c: GC.err, b: true }),
-        gn(18, 12, 1),
-        ga(170, 50, 170, 66),
-        gb(6, 68, 328, 100, null, { kids: [
-          gt(16, 86, 'A店・20261118-101530', { b: true }),
-          gt(16, 112, '宅配 1 → 2（12/2 10:05）'),
-          gb(222, 128, 104, 32, '確認した', { f: GC.red, s: GC.red, c: GC.white, b: true })
-        ] }),
-        gn(204, 112, 2), gn(210, 144, 3),
-        gt(6, 190, 'おせち集計の表にも「！」が出る', { c: GC.sub })
-      ];
-    }],
-    nodate: [168, function () {
-      return [
-        gb(6, 8, 328, 40, null, { kids: [
-          gt(16, 28, 'ミホン ハナコ', { b: true }),
-          gb(124, 14, 140, 28, '受付日 未確認', { f: GC.warnL, s: GC.warn, b: true }),
-          gb(272, 14, 56, 28, '直す', { s: GC.red, c: GC.red, b: true })
-        ] }),
-        ga(300, 50, 300, 66),
-        gb(176, 68, 158, 36, '承り日 11/18', { f: GC.purpleL, s: GC.purple, b: true }),
-        ga(255, 106, 255, 122),
-        gb(176, 124, 158, 36, '11/20〆 へ移る', { s: GC.purple, sw: 2, b: true }),
-        gb(6, 68, 160, 92, ['前は登録した', '時刻の締めで', '数えていた'], { f: GC.gray, s: 'none', lh: 20, c: GC.sub })
-      ];
-    }],
-    stop: [194, function () {
-      return [
-        gt(6, 14, '15番 見本おせち 三段', { b: true }),
-        gb(6, 30, 60, 34, '通常', { f: GC.red, s: GC.red, c: GC.white, b: true, rx: 0 }),
-        gb(66, 30, 90, 34, '売り切れ', { s: GC.ink, rx: 0 }),
-        gb(156, 30, 110, 34, '要電話確認', { s: GC.ink, rx: 0 }),
-        gb(6, 84, 328, 56, null, { f: GC.errL, s: GC.err, kids: [
-          gt(16, 112, '全店の受付', { b: true }),
-          gb(150, 96, 84, 32, '一時停止', { f: GC.err, s: GC.err, c: GC.white, b: true }),
-          gb(242, 96, 82, 32, '再開', { s: GC.green, c: GC.green, b: true })
-        ] }),
-        gb(6, 150, 328, 38, '押すとすぐ全店に効く（押した人と時刻を記録）', { f: GC.cream, s: 'none' })
-      ];
-    }],
-    memory: [188, function () {
-      return [
-        gb(6, 8, 160, 110, null, { f: GC.errL, s: GC.err, kids: [
-          gt(86, 30, 'この端末に残さない', { a: 'middle', b: true, c: GC.err }),
-          gt(86, 62, '氏名・住所・電話', { a: 'middle' }),
-          gt(86, 94, 'サインアウトで消える', { a: 'middle', c: GC.sub })
-        ] }),
-        gb(174, 8, 160, 110, null, { f: GC.blueL, s: GC.blueM, kids: [
-          gt(254, 30, '画面のメモリだけ', { a: 'middle', b: true }),
-          gt(254, 62, '開き直すと', { a: 'middle' }),
-          gt(254, 88, 'すぐ出る', { a: 'middle' })
-        ] }),
-        gb(6, 130, 328, 52, ['画面のいちばん下の版の行を長押し', '→ 待ち時間の記録'], { s: GC.ink, lh: 20 })
-      ];
-    }]
-  };
-
-  // 節（part: order＝注文を入れる・list＝受注状況。hq＝本部の方だけ）。more は前の版の文をそのまま（手順・決まりを削らない）
-  var GUIDE_PARTS = [{ id: 'order', step: 'guide', title: '注文を入れる' }, { id: 'list', step: 'guide-list', title: '受注状況' }];
-  var GUIDE = [
-    { id: 'map', part: 'order', title: '画面の地図', lead: '上の帯（戻る・TOP）は、下まで送っても動きません。',
-      legend: ['前の画面へ戻る', 'いちばん上へ（表の枠も）', '注文を入れる／受注状況を切り替える', '注文書を撮って読み取る'],
-      more: '・上の帯の「↑ TOP」で、いちばん上へ戻ります（表の枠も）。「← ひとつ前に戻る」で前の画面へ戻ります。' },
-    { id: 'shoot', part: 'order', title: '撮る', lead: '申込書の全体を、真上から撮ります。',
-      legend: ['「注文書を撮影して読み取る」を押す', '申込書の全体を、真上から撮る', 'AI が読んだ内容が出る'],
-      more: '「注文書を撮影して読み取る」を押し、注文書の全体を真上から撮ります。写真なしで手で入れることもできます。' },
-    { id: 'review', part: 'order', title: '見比べて直す', lead: 'AI が読んだ内容を、申込書と見比べて直します。',
-      more: 'AI が読んだ内容が出ます。注文書と見比べて違う所を直します。おせちは申込書と同じく「店渡し」と「宅配」の個数を分けて入れます。' },
-    { id: 'dates', part: 'order', title: 'お渡し日を選ぶ商品', lead: '先に注文数、そのあと日付を押します。',
-      more: '先に「注文数」（用紙の個数）を入れます。数が空のあいだは「受注なし」と出て、日付は押せません。数を入れると日付が出るので押して選びます（いくつでも）。2日以上なら、日ごとの個数も入れます。' },
-    { id: 'store', part: 'order', title: '店・受付係員', lead: '店は決まっています。受付係員は、書いていなければ「記載なし」のまま。',
-      more: '店のアカウント・店長は自分の店に決まっています。注文書の店名が違うときは、送る前に確かめます。本部の方は、注文書の店名から店が選ばれています（違えば選び直します）。受付係員は、書いていなければ「記載なし」のまま送ります。' },
-    { id: 'accepted', part: 'order', title: '承り日（受付日）', lead: '集計は、入力した日ではなく承り日の締めの期間に数えます。',
-      more: '申込書のいちばん下の右「承り日」の日付です。集計は、この日の締めの期間に数えます（入力した時刻ではありません）。読み取れなかったときは今日の日付が入っているので、申込書と同じなら「この日でよい」を、違えば日付を直します（確かめるまで送れません）。もう報告した期間の日付なら、送る前に「本部に知らされます」と出ます（送れます）。' },
-    { id: 'nh', part: 'order', title: 'この店で取り扱いのない商品', lead: '取り扱いのない商品は、黄色の地・赤い枠で出ます。',
-      more: '店が決まると、その店で取り扱いのない商品の欄に、赤い ⚠ と「この店では取り扱いなし」が出ます（黄色の地・赤の枠）。数を入れると、することが赤い字で出ます。数量を消すか、お客様に別の商品をご案内してください。' },
-    { id: 'send', part: 'order', title: '送る', lead: '「この内容で送信」を押します。注意が出たら、お客様に確かめます。',
-      more: '「この内容で送信」を押します。黄色の注意が出たら、お客様に確かめて「確認したうえでこのまま送る」。商品の注意は赤い枠で出て、押すとその商品の欄へ動きます。似た注文があれば「上書き／別の注文として受注する／やめる」を選びます。' },
-    { id: 'unpaid', part: 'order', title: '未払いの予約', lead: 'お金を受けずに入れる予約は、印を付け、払ったら消します。',
-      legend: ['送信のすぐ上の「未払いで予約」に印を入れる', '種類（ネットスーパー／お取り置き）を選ぶ（選ぶまで送れない）', 'お支払いのあと、受注状況の「申込書ごと」で「支払い済みにする」'],
-      more: '・ネットスーパー・お取り置きのお客様の予約で、まだお金を受けていない注文に使います（数は普通の注文と同じに数えます）。\n・「未払いで予約」に印を入れ、種類を選びます。直す画面でも付け外しできます（支払い済みの注文で印を外すと、支払いの記録も消えます）。\n・受注状況の「申込書ごと」に赤い「未払い（種類）」が出ます。お支払いのあと、その行の「支払い済みにする」を押します（押した人と時刻が残ります）。間違えたら「未払いに戻す」。\n・一覧の上に未払いの件数と「未払いだけ」。おせち集計の上にも件数が出ます（本部の「全店」は店ごとの数）。\n・印は画面だけです。報告用の Excel と印刷には出ません（本部の「全店の注文（Excel）」には出ます）。' },
-    { id: 'done', part: 'order', title: '受付番号', lead: '受付番号が出たら完了です。',
-      more: '受付番号が出たら完了です。続けて「次の注文を撮影する」を押せます。' },
-    { id: 'rules', part: 'order', title: '大事な決まり', lead: '送る前と送ったあとの決まりです。',
-      more: '・1枚の申込書が1件の注文です（同じ内容でも、別の申込書なら「別の注文として受注する」）。\n・本部が受付を止めているときは、上に赤い帯が出ます。再開されるまで送れません（入力は端末に残ります）。\n・売り切れの商品は数量を入れられません。\n・要電話確認の商品は、お客様に電話で確かめてから送ります。\n・入力の途中は、この端末に12時間だけ残ります（写真は残しません）。サインアウトすると消えます。\n・送信を何回押しても、通信が切れて送り直しても、同じ注文は1件だけ登録されます。' },
-    { id: 'listopen', part: 'list', title: '開く', lead: 'はじめは「申込書ごと」（1行＝1枚の申込書）です。',
-      legend: ['上の「受注状況」を押す', '見る物を切り替える', '本部の方は、見る店を選ぶ（いちばん上が「全店」）'],
-      more: '上の「受注状況」を押します。はじめは「申込書ごと」（1行＝1枚の申込書）。おせち集計・店渡・宅配・サンドイッチ・冷製オードブル・店内受注品一覧に切り替えて見ます（名前は報告書の Excel のシートと同じ）。本部の方は、毎回、見る店を選びます（いちばん上の「全店」を選ぶと、店ごとの数と全店の合計）。' },
-    { id: 'pc', part: 'list', title: 'PC で開いたとき', lead: 'PC では、表が残りの高さを使います。',
-      more: '横長の画面に合わせた形になります。上の1〜2段に店・次の締め日・Excel・CSV・印刷・探す欄、その下に切り替え、残りの高さを表が使います（表は枠の中で動き、列の見出しは上に残ります）。店渡・宅配は Excel のページ（1ページ15行）の形を横に並べ、注文の無い商品は名前だけを小さく出します。おせち集計は店渡しと宅配を左右に並べます。切り替えはキーボードの ← → でも動きます。' },
-    { id: 'orders', part: 'list', title: '申込書ごと', lead: '1行が1枚の申込書です。',
-      legend: ['注文を直す', '理由を入れて取り消す', '本部の方: 選んで、まとめて取り消す（50件まで）'],
-      more: '1枚の申込書が1行です（日付の商品だけの注文も）。受付番号・受付の日時・お客様・商品（例「3番 店渡し1・28番 12/31×1」）・受付係員・〆が並び、本部が確定した数に入っている注文には「報告済み・本部で確定」と出ます。行の「直す」で注文を直す画面、「取り消す」で理由を入れて取り消せます（直す画面を開かずに）。本部の方は、行を選んで「選んだ N 件を取り消す」で、まとめて取り消せます（一度に50件まで・理由は1つ・取り消す前に受付番号と氏名の一覧で確かめます）。' },
-    { id: 'search', part: 'list', title: '探す', lead: '氏名・電話・受付番号で探せます。打ち方は気にしません。',
-      more: '氏名・電話・受付番号で探せます。ひらがな・カタカナ・ローマ字、全角・半角のどれで打っても当たります。空白で区切ると、どの言葉も含む行だけ。漢字の氏名を読み（やまだ）で探すことはできません。' },
-    { id: 'edit', part: 'list', title: '直す・取り消す', lead: '行を押すと、すぐに直す画面が出ます。',
-      more: '店渡し・宅配の行を押すと、すぐに注文を直す画面が出ます（「修正を送る」）。取り消すときは、理由を入れます。送ったあとも一覧はそのまま使えます（直した行は「直しました」の印・一覧の上に「読み込み直しています…」）。ほかの人が先に直していたら、最新の内容を読み込み直します。報告日の 8:00 を過ぎた締め日の注文（本部が確定した数に入っている注文）を直す・取り消すときは、送る前に「本部に知らされます」と出ます（止まりません）。' },
-    { id: 'summary', part: 'list', title: 'おせち集計', lead: '締め日ごとの累計です（承り日の締めで数えます）。',
-      legend: ['集計中＝いまの途中の数（締めまで増える）', '合計＝いまの累計'],
-      more: '締め日ごとの累計です（申込書の承り日＝受付日の締めで数えます。受付日が未確認の前からの注文は、登録した時刻の締めのまま）。いちばん新しい「集計中」の行には、次の締め日の分を含む、いまの時点の数が入ります（締めまで増えます・点線の枠と「集計中（〇時点・途中の数）」の札）。合計の行は、いまの累計です。報告用の Excel の「おせち集計」も同じ数です（集計中の行は斜体と点線の枠・表の下に「〇〆の行は集計中」の1行）。報告日には、その日に報告する締め日の行の数を見ます。' },
-    { id: 'sand', part: 'list', title: 'サンドイッチ・冷製オードブル', lead: '27番の、受渡日ごとの数です。',
-      more: 'パーティーサンドプレート（27番）の、受渡日ごとの数です（代金未払いの分も数えます）。元日営業でない店の 1/1 は斜線です。前は「集計」のいちばん下にあった表です（数は同じ）。' },
-    { id: 'report', part: 'list', title: '報告する', lead: '報告日は、Excel か印刷で報告します。',
-      more: '締め日と報告日は上の帯に出ます。報告日は「報告用ファイル（Excel）をダウンロード」か「印刷」。回数に上限があるので、1回押したら終わるまで待ちます。本部の方は、店を1つ選んでいれば、その店の報告用の Excel。「全店」を選んでいるときは「報告用 Excel（店を選ぶ）」で、店を選んで出します（店で作る報告書と同じ物）。' },
-    { id: 'all', part: 'list', hq: true, title: '全店', lead: '「全店」を選ぶと、店ごとの数と全店の合計が出ます。',
-      more: '店を選ぶ欄のいちばん上の「全店」を選ぶと、6つの切り替えとも、店ごとの数と全店の合計が出ます。おせち集計は、先に店ごとのいまの累計、その下に全店の締め日ごとの累計です。お客様の名前は出しません（店を1つ選ぶと出ます）。CSV と印刷は店を1つ選ぶと使えます。' },
-    { id: 'prod', part: 'list', title: '店内受注品一覧', lead: '店で作る商品を、受け渡しの日ごと・担当ごとに見ます。',
-      more: '受注状況のいちばん右「店内受注品一覧」で、店で作る商品（惣菜・鮮魚・サービスカウンターの担当）を、受け渡しの日ごと・担当ごとに、作る数と、いちばん早い受取の時刻で見られます（お客様の名前は出しません）。印刷は A4 横・1日1ページ、Excel にもできます。' },
-    { id: 'allorders', part: 'list', hq: true, title: '全店の注文', lead: '全店の注文を、1つの Excel にできます。',
-      more: '店を選ぶ欄の下の「全店の注文（Excel）をダウンロード」で、全店の注文（取消を除く）を1つの Excel にできます。店を選ばなくても押せます。1行が1件の注文（1枚の申込書）で、左に店の名前、そのあとに注文の項目と商品ごとの数（日付の商品 20〜32番も）が並びます。' },
-    { id: 'changes', part: 'list', hq: true, title: '確定後の変更', lead: '報告日の 8:00 より後に店が直すと、上に帯が出ます。',
-      legend: ['上の帯を押す', '変えた所（前→後）を見る', '確かめたら「確認した」（全員に「確認済み」）'],
-      more: '報告日の 8:00（本部が数を確定する朝）より後に、店が直した・取り消した注文があると、上に赤と黄色の帯が出ます。押すと、店・受付番号・お客様・いつ・だれ・どの〆か・変えた所（前→後）が出ます。確かめたら「確認した」（本部のだれが押しても、全員に「確認済み」と出ます）。数は注文の数です（同じ注文を何回か直しても1件・確認も注文ごとに1回）。おせち集計の表では、報告済みの締め日の行の、数の変わった表（店渡し／宅配）に「！締め後の変更 N 件」が出ます（集計中の行には出ません）。もう報告した期間の承り日で、あとから入った受注も、同じ帯と一覧に「後から入った受注」として出ます。' },
-    { id: 'nodate', part: 'list', title: '受付日 未確認（前からの注文）', lead: '前からの注文は、「直す」で承り日を入れます。',
-      more: '受付日を入れる前に入った注文は「受付日 未確認」の印が付き、登録した時刻の締めで数えています。申込書ごとの「受付日 未確認だけ」で探し、行の「直す」で承り日を入れると、その日の締めへ移ります（直した記録が残ります）。' },
-    { id: 'stop', part: 'list', hq: true, title: '受付と商品の停止', lead: '商品ごとの売り切れ・要電話確認と、全店の受付の停止です。',
-      more: 'はじめの画面の「受付と商品の停止」から、商品ごとに 通常／売り切れ／要電話確認 を切り替え、全店の受付を一時停止・再開できます。押すとすぐ全店に効きます（押した人と時刻を記録します）。全店の受付を止めるときは、先に確かめます。' },
-    { id: 'memory', part: 'list', title: 'お客様の情報・待ち時間の記録', lead: 'お客様の氏名・住所・電話は、この端末に残しません。',
-      more: '・お客様の氏名・住所・電話は、この端末に残しません（同じ画面で開き直したときにすぐ出せるよう、画面のメモリにだけ置きます。サインアウトで消えます）。\n・待ち時間の記録は、画面のいちばん下の版の行を長押し（または5回続けて押す）すると出ます。' }
-  ];
-  /** その人に出す節（店のアカウント・店長には本部だけの節を出さない。分からないときは全部） */
-  function guideSections(role) {
-    var shop = role === 'store' || role === 'lead';
-    return GUIDE.filter(function (g) { return !(shop && g.hq); });
+  /** 図の要素を1つ組む（形・要素・属性・値を確かめる。違えば投げる＝その図は出さない） */
+  function guideFigNode(n, depth, count) {
+    if (!Array.isArray(n) || typeof n[0] !== 'string' || depth > 8 || ++count.n > GUIDE_FIG_MAX) throw new Error('図の形が正しくありません');
+    var src = n[1], a = Object.create(null), kids = null;
+    if (src != null && (typeof src !== 'object' || Array.isArray(src))) throw new Error('図の形が正しくありません');
+    Object.keys(src || {}).forEach(function (k) { if (k === 'text') throw new Error('図の形が正しくありません'); a[k] = src[k]; });
+    if (typeof n[2] === 'string') {
+      if (n[0] !== 'text') throw new Error('図の形が正しくありません');
+      a.text = n[2];
+    } else if (Array.isArray(n[2])) {
+      kids = n[2].map(function (c) { return guideFigNode(c, depth + 1, count); });
+    } else if (n[2] != null) throw new Error('図の形が正しくありません');
+    return svgEl(n[0], a, kids);
   }
   function gfig(w, hh, label, kids) {
     return svgEl('svg', { 'class': 'osechi-gfig', viewBox: '0 0 ' + w + ' ' + hh, width: w, height: hh, role: 'img', 'aria-label': label, focusable: 'false' }, kids);
   }
   /** 図の入れ物だけ先に作る（大きさは viewBox で決まる＝中身をあとで描いても形は動かない） */
   function guideFigure(sec, pending) {
-    var svg = gfig(GFW, GF[sec.id][0], sec.title + 'の図', null);
-    pending.push({ svg: svg, id: sec.id });
+    var svg = gfig(sec.fig.w, sec.fig.h, sec.title + 'の図', null);
+    pending.push({ svg: svg, kids: sec.fig.kids });
     return svg;
   }
-  function fillFigure(p) { add(p.svg, GF[p.id][1]()); }
+  function fillFigure(p) {
+    var count = { n: 0 }, nodes;
+    try { nodes = p.kids.map(function (c) { return guideFigNode(c, 1, count); }); } catch (e) { p.svg.setAttribute('data-fig', 'bad'); return; }
+    add(p.svg, nodes);
+  }
   function guideSectionEl(sec, n, pending) {
     var hid = 'osechi-g-' + sec.id + '-h';
     var head = h('h3', { 'class': 'osechi-gsec-h', id: hid, tabindex: '-1' }, [
@@ -5353,11 +4909,69 @@
       head, h('div', { 'class': 'osechi-gsec-in' }, [h('div', { 'class': 'osechi-gsec-fig' }, guideFigure(sec, pending)), txt])
     ]);
   }
+  /** ガイドを受け取る（同じ人・区分・店の間はページのメモリ・受け取り中なら同じ約束を返す＝何回押しても1本） */
+  function loadGuide() {
+    var key = cfgMemoKey(S.me);
+    if (!key || !S.api) return Promise.reject(new OsechiError('AUTH_REQUIRED', '', false));
+    if (GuideMemo && GuideMemo.key === key) return Promise.resolve(GuideMemo.data);
+    if (GuideLoading && GuideLoading.key === key) return GuideLoading.p;
+    var p = api('getGuide', {}).then(function (r) {
+      var data = sanitizeGuide(r && r.guide);
+      if (!data) throw new OsechiError('SERVER_ERROR', 'ガイドの中身を読めませんでした。少し待ってから、もう一度お試しください。', true);
+      if (cfgMemoKey(S.me) === key) GuideMemo = { key: key, data: data };
+      return data;
+    });
+    var mine = { key: key, p: p };
+    GuideLoading = mine;
+    p.then(function () { if (GuideLoading === mine) GuideLoading = null; }, function () { if (GuideLoading === mine) GuideLoading = null; });
+    return p;
+  }
+  /** 先読み（釦に指が乗った・押し始めた・選んだ）。失敗は押したときに出す */
+  function prefetchGuide() { if (S.me && S.api) loadGuide().catch(function () { /* 押したときに出す */ }); }
+  /** 受け取るまでの待ち（0.3 秒を超えたらミツバチ。部品が無い画面は字だけ） */
+  function guideWait(host) {
+    var MB = root.Mitsubachi, t = 0, w = null;
+    if (MB && typeof MB.wait === 'function') w = MB.wait(host, { text: 'ガイドを読み込んでいます…', delay: 300 });
+    else t = setTimeout(function () { t = 0; host.appendChild(h('p', { 'class': 'osechi-gwait-txt', role: 'status', text: 'ガイドを読み込んでいます…' })); }, 300);
+    return { end: function () { if (t) clearTimeout(t); t = 0; if (w) w.end(); w = null; clear(host); } };
+  }
+  function guideFail(host, e, retry) {
+    clear(host);
+    var MB = root.Mitsubachi, again = e && (e.retry || e.code === 'NETWORK' || e.code === 'TIMEOUT' || e.code === 'BUSY');
+    if (again && MB && typeof MB.error === 'function') {
+      MB.error(host, { title: 'ガイドを読み込めませんでした', text: e.message, retryLabel: 'もう一度', onRetry: retry, size: 's64' });
+      return;
+    }
+    host.appendChild(h('div', { 'class': 'osechi-gfail', role: 'alert' }, [
+      h('p', { 'class': 'osechi-gfail-t', text: 'ガイドを読み込めませんでした' }), h('p', { text: (e && e.message) || DEFAULT_MESSAGES.SERVER_ERROR }),
+      h('button', { type: 'button', 'class': 'osechi-btn osechi-btn-primary', 'data-act': 'guide-retry', text: 'もう一度', on: { click: retry } })
+    ]));
+  }
   function showGuide() {
     if (isBusy()) return;
-    var list = guideSections(S.me && S.me.role), n = 0, pending = [];
+    var key = cfgMemoKey(S.me);
+    if (GuideMemo && GuideMemo.key === key) { renderGuide(GuideMemo.data); return; }
+    var host = h('div', { 'class': 'osechi-gwait', 'data-step': 'guide-wait' });
+    openSub('おせち受注利用ガイド', [host], { wide: true });
+    var sub = S.sub;
+    var run = function () {
+      var w = guideWait(host);
+      loadGuide().then(function (data) {
+        w.end();
+        if (S.sub === sub) renderGuide(data);
+      }, function (e) {
+        w.end();
+        if (S.sub !== sub) return;
+        if (isAuthStop(e)) { closeSub(); showAuthStop(e); return; }
+        guideFail(host, e, function () { if (S.sub === sub) run(); });
+      });
+    };
+    run();
+  }
+  function renderGuide(data) {
+    var list = data.sections, n = 0, pending = [];
     var nav = h('nav', { 'class': 'osechi-gnav', 'data-step': 'guide-nav', 'aria-label': 'ガイドの目次' });
-    var parts = GUIDE_PARTS.map(function (p) {
+    var parts = data.parts.map(function (p) {
       var ss = list.filter(function (s) { return s.part === p.id; });
       nav.appendChild(h('div', { 'class': 'osechi-gnav-part', text: p.title }));
       var els = ss.map(function (s) {
@@ -5962,7 +5576,7 @@
         cleanStopLog: cleanStopLog, cleanChanges: cleanChanges, cleanConfirmRow: cleanConfirmRow, jstMs: jstMs, closedTitle: closedTitle, NH_QTY_TEXT: NH_QTY_TEXT,
         changeGroups: changeGroups, changeHits: changeHits,   // 2026-11-26b: 注文ごと・集計の行の絞り込み
         // 2026-12-04: 利用ガイド（図の道具の許可リスト・節と出し分け）
-        svgProblem: svgProblem, SVG_TAGS: SVG_TAGS, SVG_ATTRS: SVG_ATTRS, GUIDE: GUIDE, GUIDE_PARTS: GUIDE_PARTS, GF: GF, guideSections: guideSections,
+        svgProblem: svgProblem, SVG_TAGS: SVG_TAGS, SVG_ATTRS: SVG_ATTRS, sanitizeGuide: sanitizeGuide, guideFigNode: guideFigNode, GUIDE_STEP: GUIDE_STEP,
         // 2026-12-07: 未払いの予約（§30・イベント共通の部品）
         EventUnpaid: EventUnpaid
       }
