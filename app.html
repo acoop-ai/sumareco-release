@@ -123,6 +123,21 @@
             location.search.replace(/([?&])guide=1(&|$)/, function (m, a, b) { return b ? a : ''; }) + location.hash);
         }
       } catch (e) {}
+      // v88.19: ヒッスルの「スマレコで登録する」から来た印（?back=hissuru と plan＝計画の単品の印 か mode=viewer）。
+      //   ログインと最初の登録が済んだら、ヒッスルの決まった画面へ戻す（戻り先のアドレスは決め打ち＝下の HISSURU_BACK_URL だけ）。
+      //   スマホ・PC のログインは同じタブで Google へ移って戻る（戻り先に印は付かない）ので、このタブだけに30分覚える（sessionStorage・ほかのタブは飛ばない・戻したら消す）
+      try {
+        var bq = new URLSearchParams(location.search);
+        if (bq.get('back') === 'hissuru') {
+          var bp = bq.get('plan') || '';
+          var bok = /^\d{4}\|[^|\s]{1,20}\|[0-9A-Za-z]{1,20}$/.test(bp);
+          sessionStorage.removeItem('smareco_back_v1');   // 前に来たときの印は残さない（形の違う印で来たら、どこへも戻さない）
+          if (bok || bq.get('mode') === 'viewer') sessionStorage.setItem('smareco_back_v1', JSON.stringify({ to: 'hissuru', plan: bok ? bp : '', t: Date.now() }));
+          ['back', 'plan', 'mode'].forEach(function (k) { bq.delete(k); });
+          var bs = bq.toString();
+          history.replaceState(null, '', location.pathname + (bs ? '?' + bs : '') + location.hash);
+        }
+      } catch (e) {}
     })();
   </script>
   <!-- v88.16: 画面の小さな印（favicon）は無し＝ブラウザが /favicon.ico を取りに行って 404 のエラーを出さないように、空の印を置く -->
@@ -2486,6 +2501,7 @@
         }
         const e = new Error(json.error);
         e.serverError = true;          // サーバーが中身を見て断った（通信の失敗ではない）
+        e.pending = json.pending === true;   // v88.19: 所属の申請を受け付けた（registerProfile）
         e.transient = !!json.transient;
         if (e.transient) { e.kind = 'busy'; e.retryable = true; }   // v88.16: 混雑など、少し待てば通るもの
         throw e;
@@ -3761,11 +3777,39 @@
     //  - startSession でアプリの札（7日）とプロフィールを受け取る（ユーザー情報の取得・ドメインの確認もサーバー）
     //  - 札がある間は Google の画面を出さない
     // ============================================================
+    // ---- v88.19: ヒッスルへ戻る（ヒッスルの「スマレコで登録する」から来た人だけ・戻り先は決め打ち） ----
+    const HISSURU_BACK_URL = 'https://acoop-ai.github.io/hissuru-release/';   // 戻り先はここだけ（URL の値でほかの所へは飛ばない）
+    const HISSURU_BACK_KEY = 'smareco_back_v1';
+    const HISSURU_BACK_MAX_AGE_MS = 30 * 60 * 1000;   // 来てから30分（ログインと登録に足りる長さ・古い印で後から飛ばない）
+    /** 覚えた戻り先（形が合い、30分以内の物だけ）。無ければ null */
+    function peekHissuruBack_() {
+      try {
+        const o = JSON.parse(sessionStorage.getItem(HISSURU_BACK_KEY) || 'null');
+        if (!o || o.to !== 'hissuru' || !(Date.now() - Number(o.t) < HISSURU_BACK_MAX_AGE_MS) || Number(o.t) > Date.now() + 60000) return null;
+        const plan = String(o.plan || '');
+        if (plan && !/^\d{4}\|[^|\s]{1,20}\|[0-9A-Za-z]{1,20}$/.test(plan)) return null;
+        return { plan };
+      } catch (_) { return null; }
+    }
+    function forgetHissuruBack_() { try { sessionStorage.removeItem(HISSURU_BACK_KEY); } catch (_) {} }
+    let hissuruFirstReg_ = false;   // 最初の登録の画面を開いた（プロフィール編集では戻さない）
+    /** 覚えた戻り先があれば、印を消してヒッスルへ移る（移るなら true）。古い・形の違う印は消すだけ */
+    function goBackToHissuru_() {
+      const b = peekHissuruBack_();
+      forgetHissuruBack_();
+      if (!b) return false;
+      location.assign(HISSURU_BACK_URL + (b.plan ? '?plan=' + encodeURIComponent(b.plan) + '&from=smareco' : '?mode=viewer&from=smareco'));
+      return true;
+    }
+
     /** プロフィールを受け取ったら画面へ（未登録なら初回登録へ） */
     async function enterAppWithProfile_(user) {
       if (!user) throw new Error('プロフィール取得失敗');
       if (user.error && user.registered !== false) throw new Error(user.error);
+      // v88.19: ヒッスルから来た人は、登録が済んでいれば（所属の申請中も）ヒッスルの元の画面へ戻す
+      if ((user.registered !== false || user.pending) && goBackToHissuru_()) return;
       if (user.registered === false) {
+        hissuruFirstReg_ = true;
         document.getElementById('screen-login').classList.add('hidden');
         document.getElementById('register-title').textContent = 'はじめに設定してください';
         // v87.0: 本部のドメインでなければ店舗のアカウントとして名前欄を店舗名にする（サーバーでも同じく揃える）
@@ -3916,11 +3960,21 @@
       loadShow_('登録しています…');
       try {
         const result = await callGAS('registerProfile', { name, shop });
+        // v88.19: ヒッスルから来た人は、登録が済んだらヒッスルへ戻す
+        if (result && !result.error && hissuruFirstReg_ && peekHissuruBack_()) {
+          loadShow_('登録しました。ヒッスルに戻ります…');
+          if (goBackToHissuru_()) return;
+        }
         loadHide_();
         if (!result || result.error) throw new Error(result ? result.error : '登録失敗');
         document.getElementById('screen-register').classList.add('hidden');
         window.initApp(result);
       } catch (e) {
+        // v88.19: 本部を名乗れるアカウントの最初の登録＝所属の申請を受け付けた。ヒッスルから来た人はヒッスルへ戻す（ヒッスルが「申請中」と出す）
+        if (e && e.pending && hissuruFirstReg_ && peekHissuruBack_()) {
+          loadShow_('申請を受け付けました。ヒッスルに戻ります…');
+          if (goBackToHissuru_()) return;
+        }
         loadHide_();
         errEl.textContent = '登録エラー: ' + e.message;
         errEl.classList.remove('hidden');
@@ -3929,6 +3983,7 @@
 
     // プロフィール編集画面を開く
     window.openEditProfile = async function () {
+      hissuruFirstReg_ = false;   // v88.19: プロフィール編集ではヒッスルへ戻さない
       document.getElementById('register-title').textContent = 'プロフィール編集';
       document.getElementById('register-name').value = _currentUserName;
       document.getElementById('register-error').classList.add('hidden');
@@ -3942,6 +3997,7 @@
       //   （取り消すと、同じアカウントで使っている他の端末と、同じログイン設定の他のアプリまで入り直しになる）
       clearSession_();
       googleAccessToken_ = null;
+      forgetHissuruBack_();   // v88.19: 次にこのタブでログインする人をヒッスルへ飛ばさない
       // おせち受注: この端末に残した作りかけ（氏名などを含む）・おせちの札・開き直しの印を消す（先に作りかけを残さずに閉じる）
       forgetOsechiOnDevice_();
       document.getElementById('screen-home').classList.add('hidden');
@@ -6271,7 +6327,7 @@
     };
 
     // v76.2: 画面に表示するバージョン。リリースのたびにここを上げる
-    const APP_VERSION = 'v88.18';
+    const APP_VERSION = 'v88.19';
 
     // v79.1: このフロントが正しく動くために必要なサーバー（GAS）の最低版数。
     //   サーバー側に関数を足したら、その版数をここに書く。古ければ画面で警告する。

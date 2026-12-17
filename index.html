@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- スマレコ (SmartRecord) 起動ローダー v1.5
+<!-- スマレコ (SmartRecord) 起動ローダー v1.6
+     v1.6（2026-12-16・v88.19）: ヒッスルの「スマレコで登録する」から来た印（?back=hissuru と plan＝計画の単品の印 か mode=viewer）を本体へ引き継ぐ（形の合う物だけ）。
      v1.5（2026-12-08・v88.18）: 読み込んでよい先（CSP）を付けた。待ちのハチは部品 0.4.1（12-09）。台本はこのページの1本（中身の印＝sha256）と同じ場所の部品だけ・通信は同じ場所だけ。
        下の台本を1文字でも変えたら、CSP の sha256 を作り直す（node tests/csp_hash.js --write）。改行はブラウザが LF にそろえてから数える＝LF で数えた値。
      v1.4（2026-12-04・v88.16）: 本体へ切り替わるのに 0.3 秒より長くかかったときだけ、待ちのハチ（共通の部品 _共通\ミツバチ 0.3.2）を出す。
@@ -16,7 +17,7 @@
 
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-/mFlOipgQSekRPfIKDW1NGxrtiNG5Ijl7xIUvYVHaUc='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-O/t+qfWb5X0wAQtRBA4+k8egMACOuCUYejVCIDtDv/g='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -33,7 +34,17 @@
       //   画面に出す逃げ道のリンクには載せない（長押しでコピー・共有されるとトークンが外へ出るため）
       // v1.3: ?guide=1（利用ガイドを開く）は本体へ引き継ぐ
       var guide = /[?&]guide=1(&|$)/.test(location.search) ? '&guide=1' : '';
-      var url = 'app.html?v=' + Date.now() + guide;
+      // v1.6: ヒッスルから来た印（戻り先は本体が決め打ち。ここは形の合う物だけを渡す）
+      var back = '';
+      try {
+        var q = new URLSearchParams(location.search), pk = q.get('plan') || '';
+        if (q.get('back') === 'hissuru') {
+          if (/^\d{4}\|[^|\s]{1,20}\|[0-9A-Za-z]{1,20}$/.test(pk)) back = '&back=hissuru&plan=' + encodeURIComponent(pk);
+          else if (q.get('mode') === 'viewer') back = '&back=hissuru&mode=viewer';
+          else back = '&back=hissuru';   // 形の違う印＝本体が前の印を消すだけ（どこへも戻さない）
+        }
+      } catch (e) {}
+      var url = 'app.html?v=' + Date.now() + guide + back;
       var shown = false, bee = null;
       // 待ちの印: 0.3 秒より長くかかったときだけ出す。部品が読めていればハチ（8 秒で字が替わる）、無ければ前と同じ回る印
       function paint() {
@@ -65,7 +76,7 @@
         if (/\bLine\//i.test(ua) && !/[?&]openExternalBrowser=1/.test(location.search)) {
           var tried = false;
           try { tried = sessionStorage.getItem('smareco_line_xb') === '1'; sessionStorage.setItem('smareco_line_xb', '1'); } catch (e) {}
-          if (!tried) { location.replace(location.pathname + '?openExternalBrowser=1' + guide); return; }
+          if (!tried) { location.replace(location.pathname + '?openExternalBrowser=1' + guide + back); return; }
         }
       } catch (e) {}
       location.replace(url + (location.hash || ''));
