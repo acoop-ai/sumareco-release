@@ -57,7 +57,7 @@
   'use strict';
 
   // ===== 版・定数 =====
-  var OSECHI_UI_BUILD = 'osechi-ui-2026-12-17a';
+  var OSECHI_UI_BUILD = 'osechi-ui-2026-12-18a';   // 12-18a: 受注状況の「報告のしかた」から人の名前を外した（osechi_list.js・公開の写しに人の名前を置かない）
   var SESSION_KEY = 'osechi_session_v1';        // sessionStorage（このタブだけ・閉じれば消える）
   var LAST_DONE_KEY = 'osechi_last_done_v1';    // sessionStorage（直前の受付番号だけ）
   var DRAFT_DB = 'osechi_drafts_v1';            // IndexedDB（作りかけ・12時間）

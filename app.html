@@ -1,6 +1,8 @@
 
 <!DOCTYPE html>
 <!-- スマレコ (SmartRecord) PWA Frontend v77.2
+     v88.21: 週間予報の「地区」の釦は、地区ごとの店の並びをログインの後に窓口（getShareTargets）から受け取って飛ぶ（公開の写しに実在の店名を置かない）。
+             おせちの部品の版（osechi-ui-2026-12-18a・受注状況の「報告のしかた」から人の名前を外した）。画面だけの公開（窓口は v88.12 のまま）
      v88.20: 画面の中の説明（天気情報の見方・店内ミーティングの使い方・本部配信の使い方）の本文を公開の画面から消し、窓口（v88.12 の getHelp）からログインの後に受け取る。
              本部配信の使い方は本部の方にだけ返る。入口に指が乗ったら受け取り始め、ログインの間はページのメモリ（2回目からすぐ）。おせちの部品の版（osechi-ui-2026-12-17a・利用ガイドの本文も窓口から）
      v88.18: 守りの直し（窓口 v88.11 と組。どちらを先に出しても動く）。読み込んでよい先を決める印（CSP）を付けた。
@@ -1096,7 +1098,7 @@
       <!-- ② 天気（全員） -->
       <div class="px-4 pt-3 pb-1 text-[10px] font-bold text-slate-400 bg-slate-50 tracking-wider flex items-center gap-1">
         <span class="material-icons text-[13px]">wb_sunny</span>天気をみる</div>
-      <button onclick="window.showWeatherDashboard()"
+      <button onclick="window.showWeatherDashboard()" onpointerenter="window.prefetchAreas_()" onpointerdown="window.prefetchAreas_()" onfocus="window.prefetchAreas_()"
         class="w-full text-left px-4 py-3 text-sm hover:bg-green-50 text-green-700 font-bold flex items-center">
         <span class="material-icons text-lg mr-3">calendar_month</span>全店 週間予報一覧</button>
       <button onclick="window.showMap()"
@@ -1315,7 +1317,7 @@
       <!-- マイ店舗アラート表示エリア -->
       <div id="header-alert-area"
         class="hidden bg-white border-l-4 rounded-r-lg p-3 shadow-md transform transition-all hover:scale-[1.01] cursor-pointer"
-        onclick="window.showWeatherDashboard()">
+        onclick="window.showWeatherDashboard()" onpointerenter="window.prefetchAreas_()" onpointerdown="window.prefetchAreas_()" onfocus="window.prefetchAreas_()">
         <!-- JSで動的挿入 -->
       </div>
       <!-- v76.0: 録音・写真パネルは1組だけ持ち、店舗内情報共有の画面へは DOM ごと移設して使う
@@ -1670,19 +1672,19 @@
       class="sticky top-0 z-20 bg-slate-100 border-b border-slate-200 overflow-x-auto whitespace-nowrap p-3 flex space-x-3 custom-scroll shadow-sm items-center">
       <span class="text-xs font-bold text-slate-400 mr-1 flex-shrink-0"><span
           class="material-icons text-sm align-middle">place</span>地区:</span><button
-        onclick="window.scrollToShop('Aコープ 城山店')"
+        onclick="window.scrollToArea_('首都圏1G', this)"
         class="px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-bold text-slate-700 shadow-sm hover:bg-green-100 hover:border-green-400 transition-colors whitespace-nowrap">首都圏1G</button><button
-        onclick="window.scrollToShop('Aコープ 緑竹山店')"
+        onclick="window.scrollToArea_('首都圏2G', this)"
         class="px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-bold text-slate-700 shadow-sm hover:bg-green-100 hover:border-green-400 transition-colors whitespace-nowrap">首都圏2G</button><button
-        onclick="window.scrollToShop('JAファーマーズ 野田宿')"
+        onclick="window.scrollToArea_('北関東JAF', this)"
         class="px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-bold text-slate-700 shadow-sm hover:bg-green-100 hover:border-green-400 transition-colors whitespace-nowrap">北関東JAF</button><button
-        onclick="window.scrollToShop('Aコープ 下仁田店')"
+        onclick="window.scrollToArea_('北関東4G', this)"
         class="px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-bold text-slate-700 shadow-sm hover:bg-green-100 hover:border-green-400 transition-colors whitespace-nowrap">北関東4G</button><button
-        onclick="window.scrollToShop('Aコープ ごしょ店')"
+        onclick="window.scrollToArea_('北東北', this)"
         class="px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-bold text-slate-700 shadow-sm hover:bg-green-100 hover:border-green-400 transition-colors whitespace-nowrap">北東北</button><button
-        onclick="window.scrollToShop('Aコープ 色麻店')"
+        onclick="window.scrollToArea_('宮城', this)"
         class="px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-bold text-slate-700 shadow-sm hover:bg-green-100 hover:border-green-400 transition-colors whitespace-nowrap">宮城</button><button
-        onclick="window.scrollToShop('Aコープ あつみ店')"
+        onclick="window.scrollToArea_('山形', this)"
         class="px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-bold text-slate-700 shadow-sm hover:bg-green-100 hover:border-green-400 transition-colors whitespace-nowrap">山形</button>
     </div>
     <div id="dash-content" class="flex-grow overflow-y-auto p-4 pb-20"></div>
@@ -3883,6 +3885,51 @@
     }
     /** 先読み（入口に指が乗った・押し始めた・選んだ）。失敗は開いたときに出す */
     window.prefetchHelp_ = function () { if (sessionToken && Date.now() < sessionExpiry) loadHelp_().catch(function () {}); };
+    /**
+     * v88.21: 週間予報の「地区」の釦は、その地区のはじめの店へ飛ぶ。地区ごとの店の並びは、ログインの後に窓口（getShareTargets）から受け取る
+     *   （公開の写しに実在の店名を置かない）。週間予報を開いたときに受け取り始め、ログインした札ごとにページのメモリに置く（端末には保存しない・サインアウトで消す）
+     */
+    let _areas = null;          // { tok, groups }
+    let _areasLoading = null;   // { tok, p }
+    function loadAreas_() {
+      const tok = sessionToken;
+      if (_areas && _areas.tok === tok) return Promise.resolve(_areas.groups);
+      if (_areasLoading && _areasLoading.tok === tok) return _areasLoading.p;
+      const p = runGasTask('getShareTargets').then(function (r) {
+        const groups = r && Array.isArray(r.groups) ? r.groups : null;
+        if (!groups) throw new Error((r && r.error) || '地区の店を読めませんでした。時間をおいて、もう一度お試しください。');
+        if (sessionToken === tok) _areas = { tok: tok, groups: groups };
+        return groups;
+      });
+      const mine = { tok: tok, p: p };
+      _areasLoading = mine;
+      p.then(function () { if (_areasLoading === mine) _areasLoading = null; }, function () { if (_areasLoading === mine) _areasLoading = null; });
+      return p;
+    }
+    window.prefetchAreas_ = function () { if (sessionToken && Date.now() < sessionExpiry) loadAreas_().catch(function () {}); };
+    /** 地区の釦: その地区の店のうち、週間予報にあるはじめの店へ飛ぶ（地区の名前は全角半角をそろえて比べる）。
+     *   まだ受け取っていなければ、0.3 秒を超えたら押した釦の中に回る印（待つ間は同じ釦を受けない） */
+    window.scrollToArea_ = function (area, btn) {
+      if (btn && btn.getAttribute('aria-busy') === 'true') return;
+      let mark = null;
+      const tm = (_areas && _areas.tok === sessionToken) || !btn ? 0 : setTimeout(function () {
+        mark = el_('span', 'material-icons text-sm animate-spin align-middle ml-1', 'autorenew');
+        mark.setAttribute('aria-hidden', 'true');
+        btn.appendChild(mark);
+      }, BEE_HINT_MS);
+      if (tm) btn.setAttribute('aria-busy', 'true');
+      const done = function () { if (tm) { clearTimeout(tm); btn.removeAttribute('aria-busy'); } if (mark) mark.remove(); };
+      loadAreas_().then(function (groups) {
+        done();
+        const key = normalize(area);
+        const g = groups.find(function (x) { return x && normalize(x.name) === key; });
+        const shops = g && Array.isArray(g.shops) ? g.shops : [];
+        for (let i = 0; i < shops.length; i++) if (window.scrollToShop(String(shops[i] || ''))) return;
+      }).catch(function (e) {
+        done();
+        toast_(isRetryable_(e) ? retryText_(e) : String((e && e.message) || e));
+      });
+    };
     /** 説明の本文を入れる（0.3 秒を超えたらハチ・やり直せば直る失敗は「もう一度」）。入れてあれば何もしない */
     window.fillHelp_ = async function (name) {
       const host = document.getElementById(HELP_HOSTS_[name] || '');
@@ -3908,6 +3955,7 @@
     /** サインアウト・別の人: 写しと入れた本文を捨てる */
     function forgetHelp_() {
       _help = null; _helpLoading = null;
+      _areas = null; _areasLoading = null;   // v88.21: 地区ごとの店の並び（窓口から受け取った物）も捨てる
       Object.keys(HELP_HOSTS_).forEach(function (k) {
         const host = document.getElementById(HELP_HOSTS_[k]);
         if (!host) return;
@@ -5057,6 +5105,7 @@
     window.showWeatherDashboard = function () {
       closeMenuIfOpen_();
       document.getElementById('dash-screen').classList.remove('hidden');
+      window.prefetchAreas_();   // v88.21: 地区の釦が使う店の並びを、週間予報と並べて受け取る（押したときに待たせない）
       window.refreshDash();
     }
 
@@ -6123,7 +6172,7 @@
     };
 
     // v76.2: 画面に表示するバージョン。リリースのたびにここを上げる
-    const APP_VERSION = 'v88.20';
+    const APP_VERSION = 'v88.21';
 
     // v79.1: このフロントが正しく動くために必要なサーバー（GAS）の最低版数。
     //   サーバー側に関数を足したら、その版数をここに書く。古ければ画面で警告する。
@@ -6352,7 +6401,7 @@
     //   重ねる画面は osechi-screen（階層1）・osechi-sub（階層2）・osechi-dialog（階層4）。戻る操作はこの表の規則のまま閉じる。
     // ============================================================
     const OSECHI_API_URL = 'https://script.google.com/macros/s/AKfycbxRU2wxPUO2B9c-t8FM5HEmsEgbpOBtiaDq4kCzpTJeh_DD9mhU-y-OIGHgoC8u_4E/exec';
-    const OSECHI_JS_VERSION = 'osechi-ui-2026-12-17a';   // osechi.js の OSECHI_UI_BUILD と同じ値（古い osechi.js を端末に残さない）
+    const OSECHI_JS_VERSION = 'osechi-ui-2026-12-18a';   // osechi.js の OSECHI_UI_BUILD と同じ値（古い osechi.js を端末に残さない）
     var _osechiProfile = null;
     var _osechiLoading = null;
     var _osechiResumeTried = false;
