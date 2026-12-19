@@ -38,14 +38,14 @@
 (function (root) {
   'use strict';
 
-  var BUILD = 'osechi-ui-2026-12-17a';   // osechi.js の OSECHI_UI_BUILD と同じ値（違えば osechi.js が使わない）
+  var BUILD = 'osechi-ui-2026-12-18a';   // osechi.js の OSECHI_UI_BUILD と同じ値（違えば osechi.js が使わない）
   var STYLE_ID = 'osechi-list-style';
   var PRINT_ID = 'osechi-print';
   var PRINT_ROWS = 15;                   // ひな形の1ページの行数（15行を超えたら「（続き）」）
   var METHOD_LABEL = { store: '店渡し', delivery: '宅配' };
   var METHOD_MARK = { store: '★店渡し', delivery: '☆宅配' };
-  // 計画書「7. 中間報告」から短く（連絡先の電話・FAX 番号は出さない。社内の方は「さん」）
-  var REPORT_RULES = '報告は別紙の報告書に記入し、ガルーンで送ります（北関東＝関東生鮮惣菜課の栗原さん／首都圏＝首都圏運営課の清田さん）。' +
+  // 計画書「7. 中間報告」から短く（連絡先の電話・FAX 番号は出さない。人の名前も出さない＝公開の写しに置かない・12-18a。送り先の方は計画書のとおり）
+  var REPORT_RULES = '報告は別紙の報告書に記入し、ガルーンで送ります（北関東＝関東生鮮惣菜課／首都圏＝首都圏運営課の担当の方へ）。' +
     '宅配は FAX とガルーンで（報告日）。最終確認は 12/24（木）午前中（申込台帳と申込書の控えを照合）。';
   var DOW = ['日', '月', '火', '水', '木', '金', '土'];
   // 切り替え（順はそのまま画面の並び）。店内受注品一覧は惣菜・鮮魚の担当主任が見る＝お客様の情報の3つの後ろに置く
