@@ -1,6 +1,9 @@
 
 <!DOCTYPE html>
 <!-- スマレコ (SmartRecord) PWA Frontend v77.2
+     v88.22: 自分の報告を、詳しく見る画面でいつも直せる（打つ手を止めて約0.7秒・欄を離れる・閉じると自動で保存・保存の釦は無い）。送れなかった直しは端末に残して送り直す。
+             別の端末が先に直していたら書かずに知らせる。本人が消せる（30 日は元に戻せる）。直した・消した結果は開いている一覧にその場で出す。
+             録音のときと直すときに、部門（任意）といつの事を選べる。マイレポートは部門・日付で絞れる。窓口 v88.13 と組（窓口が先）
      v88.21: 週間予報の「地区」の釦は、地区ごとの店の並びをログインの後に窓口（getShareTargets）から受け取って飛ぶ（公開の写しに実在の店名を置かない）。
              おせちの部品の版（osechi-ui-2026-12-18a・受注状況の「報告のしかた」から人の名前を外した）。画面だけの公開（窓口は v88.12 のまま）
      v88.20: 画面の中の説明（天気情報の見方・店内ミーティングの使い方・本部配信の使い方）の本文を公開の画面から消し、窓口（v88.12 の getHelp）からログインの後に受け取る。
@@ -420,6 +423,9 @@
     @media print { .sm-nav, .bee-demo-bar, .bee-demo-list, .bee-demo-cap, .bee-demo-stage, .bee-demo-shield, .sm-toast, #loading-overlay { display: none !important; } }
     /* 小さなお知らせ（下の真ん中・3 秒で消える）。いまはハチの見本を終えたときだけ */
     .sm-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 10003; max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 10px; background: #1e293b; color: #fff; font-size: 13px; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.25); }
+    /* v88.22: 「削除しました［元に戻す］」（約 8 秒） */
+    .sm-toast-undo { display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 16px; font-size: 14px; }
+    .sm-toast-btn { min-height: 40px; padding: 0 14px; border: 0; border-radius: 8px; background: #fff; color: #166534; font-weight: 700; font-size: 14px; cursor: pointer; }
 
     /* ハチの見本（bee-demo.js・テンチャク【畜産】0.2.12 と同じ形）: 上に見本の帯・左に場面の一覧・場面の上に進める釦と説明。
        本物の幕は場面の置き場の中に（--bd-top・--bd-left は bee-demo.js が決める）。見本の間、元の画面は見えない形（押せない・形は残す）＝戻ると元のまま */
@@ -1346,6 +1352,13 @@
             id="btn-clear" disabled
             class="flex-1 py-2 bg-slate-50 text-slate-400 rounded-lg text-xs font-bold disabled:opacity-50 transition-colors hover:bg-slate-100 flex items-center justify-center"><span
               class="material-icons text-sm mr-1">delete</span>削除</button></div>
+        <!-- v88.22: 部門といつの事（選ばなくても送れる・送ったあとも「マイレポート」で直せる） -->
+        <div id="rec-meta" class="grid grid-cols-2 gap-3 mt-4 text-left">
+          <label class="block"><span class="text-[11px] font-bold text-slate-500">部門（任意）</span>
+            <select id="rec-dept" class="mt-1 w-full h-11 border border-slate-300 rounded-lg px-2 text-sm bg-white text-slate-700"></select></label>
+          <label class="block"><span class="text-[11px] font-bold text-slate-500">いつの事</span>
+            <select id="rec-target" class="mt-1 w-full h-11 border border-slate-300 rounded-lg px-2 text-sm bg-white text-slate-700"></select></label>
+        </div>
       </div>
       <div id="photo-card" class="bg-white rounded-2xl shadow-lg p-5 border border-slate-100">
         <div class="flex justify-between items-center mb-3">
@@ -2578,22 +2591,120 @@
     };
 
     // ====== 個人報告書 詳細モーダル ======
+    //   v88.22: 本人の報告は、開いたらいつも直せる（保存の釦は無い。打つ手を止めて約0.7秒・欄を離れる・閉じると保存）。
+    //   保存は1本ずつ送り、送っている間に打った分は、返事のあとにまとめて送る。送れなかった分は端末（localStorage）に残し、
+    //   間を広げながら送り直す（通信が戻ったときも）。別の端末が先に直していたら書かずに知らせ、最新の中身と「わたしの文に戻す」を出す。
+    //   消すのは確かめ1回 →「削除しました［元に戻す］」（約8秒）。直した・消した結果は、開いている一覧にその場で出す
+    const REPORT_DEPTS_DEFAULT = ['青果', '鮮魚', '精肉', '惣菜', '日配', 'グロサリー', 'レジ・フロント', '全体・その他'];   // 窓口の STORE_DEPARTMENTS と同じ（窓口の返事で置き換える）
+    let _reportDepts = REPORT_DEPTS_DEFAULT.slice();
+    const RD_PICK_BACK_DAYS = 7;      // いつの事: 選べるのは送った日から7日前まで（窓口は31日まで受ける）
+    const RD_SAVE_WAIT_MS = 700;      // 打つ手を止めてから保存するまで（全 GAS アプリの標準 0.7 秒）
+    const RD_PENDING_KEY = 'smareco_report_save_pending';   // 送れなかった直し（報告ごとに1つ・前の人の分は forgetPreviousAccount_ で捨てる）
+    const RD_PENDING_MAX_AGE_MS = 7 * 86400000;
+    let _rdEditorId = '';
     let _currentReportDetailV73 = null;
-    let _isEditingReportV73 = false;
+    let _rd = null;                   // 開いている報告の保存の状態
+
+    /** この画面の番号（返事が届かなかった続きの保存を、窓口が「この画面の続き」と見分ける） */
+    function rdEditor_() { return _rdEditorId || (_rdEditorId = newRequestId_()); }
+    /** 'yyyy-MM-dd'（日本時間） */
+    function jstDayKey_(d) { return new Date((d ? d.getTime() : Date.now()) + 9 * 3600000).toISOString().slice(0, 10); }
+    function dayKeyShift_(key, n) { return new Date(Date.parse(key + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10); }
+    function dayLabel_(key) {
+      const d = new Date(String(key || '') + 'T00:00:00Z');
+      if (isNaN(d.getTime())) return '';
+      return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + '（' + '日月火水木金土'[d.getUTCDay()] + '）';
+    }
+    /** いつの事の選び（新しい日から 7 日前まで）。1 つめの値は todayValue。cur がそれより前なら足す */
+    function fillTargetSelect_(sel, baseDay, cur, todayValue, word0, word1) {
+      sel.textContent = '';
+      const add = function (v, t) { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
+      for (let i = 0; i <= RD_PICK_BACK_DAYS; i++) {
+        const k = dayKeyShift_(baseDay, -i);
+        add(i === 0 ? todayValue : k, dayLabel_(k) + (i === 0 ? '　' + word0 : i === 1 ? '　' + word1 : ''));
+      }
+      if (cur && cur !== todayValue && cur !== baseDay && cur < dayKeyShift_(baseDay, -RD_PICK_BACK_DAYS)) add(cur, dayLabel_(cur));
+      const want = (!cur || cur === baseDay) ? todayValue : cur;
+      sel.value = want;
+      if (sel.value !== want) sel.value = todayValue;
+    }
+    function fillDeptSelect_(sel, cur) {
+      sel.textContent = '';
+      const add = function (v, t) { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
+      add('', '未選択');
+      _reportDepts.forEach(function (d) { add(d, d); });
+      if (cur && _reportDepts.indexOf(cur) < 0) add(cur, cur);
+      sel.value = cur || '';
+    }
+    /** 一覧の印「部門・〇日の事」（送った日と同じなら日付は出さない） */
+    function reportMetaParts_(dept, targetDate, sentDay) {
+      return { dept: dept || '', day: (targetDate && sentDay && targetDate !== sentDay) ? dayLabel_(targetDate) + 'の事' : '' };
+    }
+
+    // ----- 録音のカードの部門といつの事（本部へ・店内で共有の両方で使う） -----
+    //   いつの事の値は ''＝今日（送った日）。日付が変わっても今日を指すように、開くたび・画面に戻るたびに作り直す
+    function recMetaFill_() {
+      const dp = document.getElementById('rec-dept'), tg = document.getElementById('rec-target');
+      if (!dp || !tg) return;
+      fillDeptSelect_(dp, dp.value);
+      fillTargetSelect_(tg, jstDayKey_(), tg.value, '', '今日', '昨日');
+    }
+    function recMetaGet_() {
+      const dp = document.getElementById('rec-dept'), tg = document.getElementById('rec-target');
+      return { dept: dp ? dp.value : '', targetDate: tg ? tg.value : '' };
+    }
+    function recMetaSet_(m) {
+      const dp = document.getElementById('rec-dept'), tg = document.getElementById('rec-target');
+      if (!dp || !tg) return;
+      fillDeptSelect_(dp, (m && m.dept) || '');
+      fillTargetSelect_(tg, jstDayKey_(), (m && m.targetDate) || '', '', '今日', '昨日');
+    }
+    /** 送る前の確かめの文の頭（選んだときだけ） */
+    function recMetaLine_() {
+      const m = recMetaGet_();
+      const parts = [];
+      if (m.dept) parts.push('部門: ' + m.dept);
+      if (m.targetDate) parts.push('いつの事: ' + dayLabel_(m.targetDate));
+      return parts.length ? '【' + parts.join('　') + '】\n\n' : '';
+    }
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') recMetaFill_(); });
+
+    // ----- 送れなかった直しを端末に残す -----
+    /** 報告の番号として読んでよい字だけ（__proto__ のような名前で、入れ物の作りを変えさせない） */
+    const RD_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+    function rdPendingAll_() {
+      const out = Object.create(null);
+      try {
+        const raw = JSON.parse(localStorage.getItem(RD_PENDING_KEY) || '{}') || {};
+        Object.keys(raw).forEach(function (k) { if (RD_ID_RE.test(k) && raw[k] && typeof raw[k] === 'object') out[k] = raw[k]; });
+      } catch (e) { /* 読めない控えは無いものとする */ }
+      return out;
+    }
+    function rdPendingPut_(id, entry) {
+      if (!RD_ID_RE.test(String(id || ''))) return;
+      try {
+        const all = rdPendingAll_();
+        if (entry) all[id] = entry; else delete all[id];
+        if (Object.keys(all).length) localStorage.setItem(RD_PENDING_KEY, JSON.stringify(all));
+        else localStorage.removeItem(RD_PENDING_KEY);
+      } catch (e) { /* 残せない端末でも保存そのものは続ける */ }
+    }
+    function rdWho_() { try { return String(localStorage.getItem('last_login_email') || ''); } catch (e) { return ''; } }
 
     window.openReportDetail = async function (id) {
       const modal  = document.getElementById('report-detail-modal');
       const body   = document.getElementById('rd-body');
       const footer = document.getElementById('rd-footer');
+      if (_rd && _rd.id !== id) rdOnClosed_();   // 別の報告を開いたまま開き直した（前の分は保存してから）
       modal.classList.remove('hidden');
-      footer.innerHTML = '';
+      footer.textContent = '';
       // v88.16: 0.3 秒を超えたら本文の真ん中にハチ。やり直せば直る失敗は「もう一度」（この画面のまま読み直す）
       const load = async function () {
         waitIn_(body, '報告を読み込んでいます…');
         try {
           const detail = await runGasTask('getReportDetail', { id });
+          if (modal.classList.contains('hidden')) return;   // 読んでいる間に閉じた
           _currentReportDetailV73 = detail;
-          _isEditingReportV73 = false;
           renderReportDetailV73_();
         } catch (e) {
           if (failIn_(body, e, '報告を読み込めませんでした', load)) return;
@@ -2604,50 +2715,55 @@
     };
 
     window.closeReportDetail = function () {
-      if (_isEditingReportV73) {
-        if (!confirm('編集中の内容は破棄されます。閉じますか？')) return;
-      }
-      // v78.1: 自分だけを閉じる。下にまとめ資料が開いていれば、そこへ戻る
+      // v78.1: 自分だけを閉じる。下にまとめ資料が開いていれば、そこへ戻る（保存と Doc の作り直しは hideOverlay_ → rdOnClosed_）
       hideOverlay_('report-detail-modal');
       updateBodyScrollLock_();
-      _currentReportDetailV73 = null;
-      _isEditingReportV73 = false;
     };
 
     function renderReportDetailV73_() {
       const d = _currentReportDetailV73;
       if (!d) return;
       const esc = window.escapeHtmlV73;
-      const editing = _isEditingReportV73;
-      document.getElementById('rd-title').textContent =
-        (d.isEmergency ? '🚨 ' : '') + (d.mode || '報告書');
+      const own = !!d.canEdit;   // 本人・消していない
+      if (Array.isArray(d.depts) && d.depts.length) _reportDepts = d.depts.slice();
+      rdTitle_(d);
 
-      // v75.0: 統一編集 — 報告内容は1つ（旧: 要約/原文の2欄編集で、まとめ生成に編集が反映されないズレが発生していた）
-      //   通常（送信時から要約=原文）は1欄のみ表示。旧形式で内容が異なる行のみ参考として原文も表示。
+      // v75.0: 統一編集 — 報告内容は1つ。旧形式で要約と原文が違う行だけ、原文を参考に出す
       const sNorm = String(d.summary || '').trim();
       const tNorm = String(d.transcript || '').trim();
       const isUnified = !sNorm || !tNorm || sNorm === tNorm;
-      const contentText = sNorm || tNorm;
+      const contentText = d.summary || d.transcript || '';
 
-      const contentView = editing
-        ? `<textarea id="rd-content" class="w-full border border-slate-300 rounded p-2 text-sm" rows="12">${esc(contentText)}</textarea>
-           <div class="text-[10px] text-slate-400 mt-1">※ 保存すると、まとめレポート（速報/朝刊/巡回）と Google Doc にもこの内容が使われます</div>`
+      const deletedBanner = d.deleted ? `
+        <div class="bg-red-50 border border-red-200 rounded-lg p-3 flex items-center gap-3">
+          <span class="material-icons text-red-600">delete</span>
+          <div class="flex-1 min-w-0 text-sm text-red-800"><b>この報告は削除されています。</b><br><span class="text-xs">まとめ・一覧には出ません。30 日までは元に戻せます。</span></div>
+        </div>` : '';
+      const meta = reportMetaParts_(d.dept, d.targetDate, d.sentDay);
+      const metaView = own ? `
+        <div class="grid grid-cols-2 gap-3">
+          <label class="block"><span class="text-xs font-bold text-slate-500">部門</span>
+            <select id="rd-dept" class="mt-1 w-full h-11 border border-slate-300 rounded-lg px-2 text-sm bg-white"></select></label>
+          <label class="block"><span class="text-xs font-bold text-slate-500">いつの事</span>
+            <select id="rd-target" class="mt-1 w-full h-11 border border-slate-300 rounded-lg px-2 text-sm bg-white"></select></label>
+        </div>`
+        : ((meta.dept || meta.day) ? `<div class="flex flex-wrap gap-2 text-xs">${meta.dept ? '<span class="px-2 py-1 rounded bg-slate-100 text-slate-700 font-bold">部門: ' + esc(meta.dept) + '</span>' : ''}${meta.day ? '<span class="px-2 py-1 rounded bg-amber-50 text-amber-800 font-bold border border-amber-200">' + esc(meta.day) + '</span>' : ''}</div>` : '');
+      const emergencyView = own
+        ? `<label class="flex items-center gap-2 text-sm cursor-pointer min-h-[44px]"><input id="rd-emergency" type="checkbox" ${d.isEmergency ? 'checked' : ''} class="w-5 h-5"><span class="text-red-600 font-bold">🚨 緊急として扱う</span></label>`
+        : (d.isEmergency
+            ? '<div class="text-sm text-red-600 font-bold bg-red-50 inline-block px-2 py-1 rounded border border-red-200">🚨 緊急扱い</div>'
+            : '<div class="text-sm text-slate-400">通常モード</div>');
+      const contentView = own
+        ? `<textarea id="rd-content" maxlength="${Math.max(20000, contentText.length)}" class="w-full border border-slate-300 rounded-lg p-2 text-sm leading-relaxed" rows="12">${esc(contentText)}</textarea>
+           <div class="text-[11px] text-slate-500 mt-1">打つ手を止めると自動で保存します。まとめレポート（速報・朝刊・巡回）と Google Doc にも、この内容が使われます。</div>`
         : `<div class="whitespace-pre-wrap text-sm bg-white p-3 rounded border border-slate-200">${esc(contentText || '（内容なし）')}</div>`;
-
       const legacyTranscriptView = isUnified ? '' : `
         <div>
           <div class="text-xs font-bold text-slate-500 mb-1">原文（音声文字起こし・参考）</div>
           <div class="whitespace-pre-wrap text-xs bg-slate-50 p-3 rounded border border-slate-200 text-slate-500">${esc(d.transcript || '')}</div>
-          ${editing ? '<div class="text-[10px] text-amber-600 mt-1">※ 保存すると上の「報告内容」に統一されます</div>' : ''}
+          ${own ? '<div class="text-[10px] text-amber-700 mt-1">※ 上の「報告内容」を直すと、原文もその内容にそろいます</div>' : ''}
         </div>`;
 
-      const emergencyView = editing
-        ? `<label class="flex items-center gap-2 text-sm cursor-pointer"><input id="rd-emergency" type="checkbox" ${d.isEmergency ? 'checked' : ''} class="w-5 h-5"><span class="text-red-600 font-bold">🚨 緊急として扱う</span></label>`
-        : (d.isEmergency
-            ? '<div class="text-sm text-red-600 font-bold bg-red-50 inline-block px-2 py-1 rounded border border-red-200">🚨 緊急扱い</div>'
-            : '<div class="text-sm text-slate-400">通常モード</div>');
-
-      // 画像プレビュー
       let imageHtml = '';
       if (d.imageUrls && d.imageUrls.length > 0) {
         imageHtml = '<div class="grid grid-cols-2 gap-2">' + d.imageUrls.map(function (url, i) {
@@ -2660,11 +2776,14 @@
       }
 
       document.getElementById('rd-body').innerHTML = `
+        ${deletedBanner}
+        <div id="rd-conflict" class="hidden"></div>
         <div class="bg-white rounded-lg p-3 border border-slate-200">
-          <div class="text-xs text-slate-500 mb-1">日時 / 店舗 / 担当</div>
+          <div class="text-xs text-slate-500 mb-1">送った日時 / 店舗 / 担当</div>
           <div class="text-sm font-bold text-slate-700">${esc(d.tsDisplay)}</div>
           <div class="text-sm text-slate-700">${esc(d.shop)} · ${esc(d.name)}</div>
         </div>
+        ${metaView}
         <div>
           <div class="text-xs font-bold text-slate-500 mb-1">緊急フラグ</div>
           ${emergencyView}
@@ -2679,85 +2798,454 @@
           ${imageHtml}
         </div>
         ${d.docUrl ? `<div><a href="${esc(d.docUrl)}" target="_blank" rel="noopener" class="text-xs text-blue-600 underline inline-flex items-center gap-1"><span class="material-icons text-xs">open_in_new</span>Google Doc で開く</a></div>` : ''}
-        <div class="text-[10px] text-slate-400 pt-2 border-t border-slate-200">最終更新: ${esc(d.lastModified || '-')}</div>
       `;
       hydrateReportImages_('rd-body');
 
-      // v80.0: 店内の記録は同じ店舗の人なら消せる（本部へ送った報告はここでは消せない）
-      const delBtn = d.canDelete
-        ? `<button onclick="window.deleteStoreMemoNow()" class="flex-1 py-3 bg-white border border-red-300 text-red-700 rounded-lg font-bold text-sm active:scale-95 transition-transform">🗑 削除</button>`
-        : '';
-      if (!d.canEdit) {
-        document.getElementById('rd-footer').innerHTML = `
-          <button onclick="window.closeReportDetail()" class="flex-1 py-3 bg-slate-200 text-slate-700 rounded-lg font-bold text-sm active:scale-95 transition-transform">閉じる</button>
-          ${delBtn}
-        `;
-      } else if (editing) {
-        document.getElementById('rd-footer').innerHTML = `
-          <button onclick="window.cancelEditReportV73()" class="flex-1 py-3 bg-slate-200 text-slate-700 rounded-lg font-bold text-sm active:scale-95 transition-transform">キャンセル</button>
-          <button onclick="window.saveReportDetailV73()" class="flex-1 py-3 bg-green-700 text-white rounded-lg font-bold text-sm active:scale-95 transition-transform">💾 保存</button>
-        `;
+      // 下の帯: 左に保存の状態（閉じてよいかが分かる）・右に釦（文字に合った幅）
+      const footer = document.getElementById('rd-footer');
+      footer.innerHTML = `
+        <div id="rd-save" class="flex-1 min-w-0 self-center text-xs leading-snug" role="status" aria-live="polite"></div>
+        ${d.deleted && d.canDelete ? '<button type="button" id="rd-restore" class="px-4 h-11 bg-white border border-green-600 text-green-700 rounded-lg font-bold text-sm active:scale-95 transition-transform">↩ 元に戻す</button>' : ''}
+        ${!d.deleted && d.canDelete ? '<button type="button" id="rd-delete" class="px-4 h-11 bg-white border border-red-300 text-red-700 rounded-lg font-bold text-sm active:scale-95 transition-transform">🗑 削除</button>' : ''}
+        <button type="button" onclick="window.closeReportDetail()" class="px-5 h-11 bg-slate-200 text-slate-700 rounded-lg font-bold text-sm active:scale-95 transition-transform">閉じる</button>`;
+      const delBtn = document.getElementById('rd-delete');
+      if (delBtn) delBtn.addEventListener('click', function () { window.deleteReportNow(); });
+      const resBtn = document.getElementById('rd-restore');
+      if (resBtn) resBtn.addEventListener('click', function () { restoreReportNow_(d.id, true); });
+
+      if (!own) { if (_rd && _rd.id === d.id) _rd = null; return; }
+      const sent = d.sentDay || jstDayKey_();
+      fillDeptSelect_(document.getElementById('rd-dept'), d.dept);
+      fillTargetSelect_(document.getElementById('rd-target'), sent, d.targetDate, sent, '送った日', '前の日');
+      const saved = { content: contentText, isEmergency: !!d.isEmergency, dept: d.dept || '', targetDate: d.targetDate || sent };
+      if (!_rd || _rd.id !== d.id) {
+        _rd = { id: d.id, base: d.lastModified || '', saved: saved, timer: 0, busy: null, again: false, savedAny: false, retryMs: 0, retryTimer: 0, conflict: null, status: '' };
       } else {
-        document.getElementById('rd-footer').innerHTML = `
-          <button onclick="window.closeReportDetail()" class="flex-1 py-3 bg-slate-200 text-slate-700 rounded-lg font-bold text-sm active:scale-95 transition-transform">閉じる</button>
-          <button onclick="window.startEditReportV73()" class="flex-1 py-3 bg-blue-600 text-white rounded-lg font-bold text-sm active:scale-95 transition-transform">✎ 編集</button>
-          ${delBtn}
-        `;
+        _rd.base = d.lastModified || ''; _rd.saved = saved;
+      }
+      const s = _rd;
+      const c = document.getElementById('rd-content');
+      // かな漢字の変換中は送らない（決めたところから数える）
+      c.addEventListener('input', function (e) {
+        if (e.isComposing) { clearTimeout(s.timer); if (s.status !== 'saving') rdStatus_(s, 'typing'); return; }
+        rdTouched_(s);
+      });
+      c.addEventListener('compositionend', function () { rdTouched_(s); });
+      c.addEventListener('blur', function () { rdFlush_(s); });
+      ['rd-dept', 'rd-target', 'rd-emergency'].forEach(function (k) {
+        document.getElementById(k).addEventListener('change', function () { rdTouched_(s); rdFlush_(s); });
+      });
+      // 前に送れなかった直しが端末に残っていれば、その中身を出して送る（別の端末が先に直していたら選んでもらう）
+      const en = rdPendingAll_()[d.id];
+      if (en && en.patch) {
+        const mine = Object.assign({}, saved, en.patch);
+        if (en.conflict) {
+          s.conflict = { state: Object.assign({}, saved, { lastModified: d.lastModified || '' }), mine: mine };
+          rdShowConflict_(s, true);
+          rdStatus_(s, 'conflict');
+        } else {
+          rdSetFields_(mine);
+          if (en.base) s.base = en.base;
+          rdFlush_(s);
+        }
+      } else {
+        rdStatus_(s, 'idle');
       }
     }
+    function rdTitle_(d) {
+      document.getElementById('rd-title').textContent = (d.isEmergency ? '🚨 ' : '') + (d.mode || '報告書') + (d.deleted ? '（削除済み）' : '');
+    }
 
-    /** v80.0: 店内の記録を削除する（同じ店舗の人なら誰でも） */
-    window.deleteStoreMemoNow = async function () {
+    function rdFieldsDom_() {
+      const c = document.getElementById('rd-content');
+      if (!c) return null;
+      const e = document.getElementById('rd-emergency'), dp = document.getElementById('rd-dept'), tg = document.getElementById('rd-target');
+      return { content: c.value, isEmergency: !!(e && e.checked), dept: dp ? dp.value : '', targetDate: tg ? tg.value : '' };
+    }
+    /** 今の中身（開いている報告なら画面の欄・閉じた報告なら閉じたときの欄） */
+    function rdFields_(s) { return (s === _rd ? rdFieldsDom_() : null) || s.lastFields || null; }
+    function rdSetFields_(v) {
+      const c = document.getElementById('rd-content'); if (c) c.value = v.content || '';
+      const e = document.getElementById('rd-emergency'); if (e) e.checked = !!v.isEmergency;
+      const dp = document.getElementById('rd-dept'); if (dp) fillDeptSelect_(dp, v.dept || '');
+      const tg = document.getElementById('rd-target');
       const d = _currentReportDetailV73;
-      if (!d) return;
-      if (!confirm('この記録を削除しますか？\n\n' +
-                   '【' + (d.tsDisplay || '') + '　' + (d.name || '') + '】\n' +
-                   (d.summary || '').slice(0, 60) + '\n\n' +
-                   '・音声と写真も一緒に消えます\n' +
-                   '・作成済みのミーティング資料には残るため、必要なら「まとめる」で作り直してください\n' +
-                   '・誰がいつ削除したかは記録されます')) return;
-      if (!confirm('本当に削除します。よろしいですか？')) return;
-      try {
-        await doWithLoading('削除しています…', runGasTask('deleteStoreMemo', { id: d.id }));
-        window.closeReportDetail();
-        alert('削除しました。');
-        if (typeof window.loadStoreBoard === 'function') window.loadStoreBoard(true);
-      } catch (e) { console.error('deleteStoreMemo error:', e); }
-    };
-
-    window.startEditReportV73 = function () { _isEditingReportV73 = true;  renderReportDetailV73_(); };
-    window.cancelEditReportV73 = function () { _isEditingReportV73 = false; renderReportDetailV73_(); };
-
-    window.saveReportDetailV73 = async function () {
+      if (tg && d) { const sent = d.sentDay || jstDayKey_(); fillTargetSelect_(tg, sent, v.targetDate || '', sent, '送った日', '前の日'); }
+    }
+    function rdPatch_(now, saved) {
+      const p = {};
+      if (!now) return p;
+      ['content', 'isEmergency', 'dept', 'targetDate'].forEach(function (k) { if (now[k] !== saved[k]) p[k] = now[k]; });
+      return p;
+    }
+    function rdStateOf_(st) {
+      st = st || {};
+      return { content: String(st.content || ''), isEmergency: !!st.isEmergency, dept: String(st.dept || ''), targetDate: String(st.targetDate || '') };
+    }
+    /** 保存の状態（下の帯の左）。字だけ・小さく */
+    function rdStatus_(s, kind, msg) {
+      s.status = kind;
+      if (s !== _rd) return;
+      const el = document.getElementById('rd-save');
+      if (!el) return;
+      const now = new Date();
+      const hm = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
+      const T = {
+        idle: ['text-slate-500', '直すと自動で保存します'],
+        typing: ['text-slate-500', '入力中…'],
+        saving: ['text-slate-500', '保存中…'],
+        saved: ['text-green-700 font-bold', '✓ 保存しました ' + hm],
+        offline: ['text-amber-700 font-bold', '⚠ 保存できませんでした（通信が戻ったら送ります）'],
+        conflict: ['text-red-700 font-bold', '⚠ 別の端末で先に直されました'],
+        error: ['text-red-700 font-bold', '⚠ ' + (msg || '保存できませんでした')]
+      }[kind] || ['text-slate-500', ''];
+      el.className = 'flex-1 min-w-0 self-center text-xs leading-snug ' + T[0];
+      el.textContent = T[1];
+    }
+    function rdTouched_(s) {
+      if (s.conflict && s === _rd) { s.conflict = null; rdHideConflict_(); }   // 最新の中身から書き続けた＝最新を受け入れた
+      clearTimeout(s.timer);
+      if (s.status !== 'offline' && s.status !== 'error' && s.status !== 'saving') rdStatus_(s, 'typing');
+      s.timer = setTimeout(function () { rdFlush_(s); }, RD_SAVE_WAIT_MS);
+    }
+    /** 今の中身を送る。送っている間は、返事のあとにまとめて送る（1本ずつ） */
+    function rdFlush_(s) {
+      clearTimeout(s.timer); s.timer = 0;
+      clearTimeout(s.retryTimer); s.retryTimer = 0;
+      if (s.conflict) return Promise.resolve();          // どちらの文にするかを選ぶまで送らない
+      if (s.busy) { s.again = true; return s.busy; }
+      const now = rdFields_(s);
+      const patch = rdPatch_(now, s.saved);
+      if (!Object.keys(patch).length) {
+        rdPendingPut_(s.id, null);
+        if (s.status === 'typing') rdStatus_(s, s.savedAny ? 'saved' : 'idle');
+        return Promise.resolve();
+      }
+      const editor = rdEditor_();
+      rdPendingPut_(s.id, { who: rdWho_(), base: s.base, patch: patch, editor: editor, at: Date.now() });   // 閉じられても失わない
+      rdStatus_(s, 'saving');
+      s.busy = runGasTask('saveReport', { id: s.id, base: s.base, patch: patch, editor: editor })
+        .then(function (res) { rdAfterSave_(s, res, now); }, function (e) { rdSaveFailed_(s, e); })
+        .then(function () {
+          s.busy = null;
+          if (s.again) { s.again = false; return rdFlush_(s); }
+        });
+      return s.busy;
+    }
+    function rdAfterSave_(s, res, sent) {
+      if (res && res.conflict) {
+        const en = rdPendingAll_()[s.id];
+        if (en) { en.conflict = true; rdPendingPut_(s.id, en); }   // わたしの文は端末に残す
+        s.conflict = { state: Object.assign(rdStateOf_(res.state), { lastModified: String((res.state && res.state.lastModified) || '') }), mine: sent };
+        s.again = false;
+        if (s === _rd) { rdShowConflict_(s, false); rdStatus_(s, 'conflict'); }
+        else toast_('別の端末で先に直されていたため、保存しませんでした。報告を開いて確かめてください。');
+        return;
+      }
+      if (!res || !res.success) { rdSaveFailed_(s, new Error((res && res.error) || '保存できませんでした')); return; }
+      s.base = res.lastModified || s.base;
+      if (res.state) s.saved = rdStateOf_(res.state);
+      if (!res.unchanged) s.savedAny = true;
+      s.retryMs = 0;
+      const left = rdPatch_(rdFields_(s), s.saved);
+      if (!Object.keys(left).length) rdPendingPut_(s.id, null);
+      else s.again = true;
+      rdStatus_(s, 'saved');
       const d = _currentReportDetailV73;
-      if (!d) return;
-      // v75.0: 統一編集 — content を要約・全文の両列に反映（まとめレポートにも編集後の内容が使われる）
-      const patch = {
-        content     : document.getElementById('rd-content').value,
-        isEmergency : document.getElementById('rd-emergency').checked,
-        lastModified: d.lastModified
-      };
-      try {
-        await doWithLoading('保存中・Google Doc 再生成中…', runGasTask('updateReport', { id: d.id, patch }));
-        const fresh = await runGasTask('getReportDetail', { id: d.id });
-        _currentReportDetailV73 = fresh;
-        _isEditingReportV73 = false;
-        renderReportDetailV73_();
-        alert('保存しました。Google Doc も最新内容で再生成されました。');
-      } catch (e) {
-        const msg = String(e.message || e);
-        if (msg.indexOf('CONFLICT') >= 0) {
-          if (confirm('他のセッションで先に更新されました。\n最新版を取得して画面を更新しますか？\n（あなたの編集内容は破棄されます）')) {
-            const fresh = await runGasTask('getReportDetail', { id: d.id });
-            _currentReportDetailV73 = fresh;
-            _isEditingReportV73 = false;
-            renderReportDetailV73_();
-          }
+      if (s === _rd && d && d.id === s.id) {
+        d.summary = s.saved.content; d.transcript = s.saved.content; d.isEmergency = s.saved.isEmergency;
+        d.dept = s.saved.dept; d.targetDate = s.saved.targetDate; d.lastModified = s.base;
+        rdTitle_(d);
+      }
+      applyReportEdit_(s.id, s.saved);
+    }
+    /** 送り直せば通る失敗か（通信・混雑に加え、窓口の中で Google のサービスが一時的に失敗した「サーバーエラー: Exception: …」） */
+    function rdTemporary_(e) {
+      return isRetryable_(e) || !!(e && e.serverError && !e.sessionExpired && /サーバーエラー: Exception/.test(String(e.message || '')));
+    }
+    function rdSaveFailed_(s, e) {
+      if (noticeSessionExpired_(e)) { rdStatus_(s, 'offline'); return; }   // 端末に残した直しは、入り直したあとに送る
+      if (rdTemporary_(e)) {
+        rdStatus_(s, 'offline');
+        if (s === _rd) {
+          s.retryMs = Math.min(s.retryMs ? s.retryMs * 2 : 2000, 60000);
+          s.retryTimer = setTimeout(function () { rdFlush_(s); }, s.retryMs);
         } else {
-          if (!noticeSessionExpired_(e)) alert('保存エラー: ' + msg);
+          rdSendPendingAll_();
+        }
+        return;
+      }
+      // 窓口が中身を見て断った（権限・消した報告・日付の形など）＝送り直しても同じ
+      rdPendingPut_(s.id, null);
+      s.again = false;
+      rdStatus_(s, 'error', String((e && e.message) || e));
+      if (s !== _rd) toast_('直しを保存できませんでした: ' + String((e && e.message) || e));
+    }
+    /** 別の端末が先に直していた: 最新の中身を欄に出し、わたしの文に戻せるようにする */
+    function rdShowConflict_(s, fromDevice) {
+      const box = document.getElementById('rd-conflict');
+      if (!box) return;
+      const latest = s.conflict.state;
+      if (latest.lastModified) s.base = latest.lastModified;   // わたしの文は、最新の版に対して送り直す
+      s.saved = rdStateOf_(latest);
+      rdSetFields_(latest);
+      box.className = 'bg-red-50 border border-red-300 rounded-lg p-3 space-y-2';
+      box.textContent = '';
+      box.appendChild(el_('div', 'text-sm text-red-800', fromDevice
+        ? '前に直した文が、まだ保存されていません。その間に別の端末で直されていました。いま出ているのは最新の中身です。'
+        : '別の端末で先に直されていました。いま出ているのは最新の中身です。あなたの直しは、まだ保存していません。'));
+      const row = el_('div', 'flex flex-wrap gap-2');
+      const back = el_('button', 'px-4 h-11 rounded-lg bg-red-600 text-white font-bold text-sm', 'わたしの文に戻す');
+      back.type = 'button';
+      back.addEventListener('click', function () {
+        const mine = s.conflict.mine;
+        s.conflict = null;
+        rdHideConflict_();
+        rdSetFields_(mine);
+        rdFlush_(s);
+      });
+      const keep = el_('button', 'px-4 h-11 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold text-sm', '最新のままにする');
+      keep.type = 'button';
+      keep.addEventListener('click', function () {
+        s.conflict = null;
+        rdPendingPut_(s.id, null);
+        rdHideConflict_();
+        rdStatus_(s, 'idle');
+      });
+      row.appendChild(back); row.appendChild(keep);
+      box.appendChild(row);
+    }
+    function rdHideConflict_() {
+      const box = document.getElementById('rd-conflict');
+      if (box) { box.className = 'hidden'; box.textContent = ''; }
+    }
+    /** 閉じた（どの道で閉じても hideOverlay_ から来る）: 残りを保存し、保存した報告は Doc を作り直す */
+    function rdOnClosed_() {
+      const s = _rd;
+      _rd = null;
+      _currentReportDetailV73 = null;
+      if (!s) return;
+      s.lastFields = rdFieldsDom_() || s.lastFields;
+      clearTimeout(s.timer); clearTimeout(s.retryTimer);
+      const finish = function () {
+        if (s.conflict) return;   // わたしの文は端末に残っている。次に開いたときに選んでもらう
+        const left = rdPatch_(s.lastFields, s.saved);
+        if (Object.keys(left).length) {
+          rdPendingPut_(s.id, { who: rdWho_(), base: s.base, patch: left, editor: rdEditor_(), at: Date.now() });
+          rdSendPendingAll_();        // 保存できたら Doc も作り直す
+        } else if (s.savedAny) {
+          sendDocFlush_(s.id);
+        }
+      };
+      if (s.busy) s.busy.then(finish, finish); else finish();
+    }
+    /** Doc の作り直し（閉じたとき・画面が裏に回るときも届くように keepalive）。結果は待たない（毎日 4 時にも作り直す） */
+    function sendDocFlush_(id) {
+      if (!id || !sessionToken || Date.now() > sessionExpiry) return;
+      try {
+        fetch(CONFIG.GAS_URL, {
+          method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+          body: JSON.stringify({ action: 'flushReportDoc', sessionToken: sessionToken, id: id }),
+          redirect: 'follow', keepalive: true
+        }).catch(function () {});
+      } catch (e) { /* 届かなくてよい */ }
+    }
+    /** 端末に残した直しを1本ずつ送る（起動したとき・通信が戻ったとき・閉じたとき）。失敗したら間を広げて送り直す */
+    let _rdQueueBusy = false, _rdQueueAgain = false, _rdQueueTimer = 0, _rdQueueWait = 0;
+    async function rdSendPendingAll_() {
+      if (_rdQueueBusy) { _rdQueueAgain = true; return; }   // 送っている間に足された直しは、終わったあとにもう一回り
+      _rdQueueAgain = false;
+      if (!sessionToken || Date.now() > sessionExpiry) return;
+      _rdQueueBusy = true; clearTimeout(_rdQueueTimer);
+      let failed = false;
+      try {
+        const all = rdPendingAll_();
+        const me = rdWho_();
+        for (const id of Object.keys(all)) {
+          const en = all[id];
+          if (!en || !en.patch) { rdPendingPut_(id, null); continue; }
+          if ((en.who && me && en.who !== me) || Date.now() - (en.at || 0) > RD_PENDING_MAX_AGE_MS) { rdPendingPut_(id, null); continue; }
+          if (en.conflict || (_rd && _rd.id === id)) continue;   // 衝突は開いたときに選んでもらう・開いている報告はその画面が送る
+          try {
+            const res = await runGasTask('saveReport', { id: id, base: en.base, patch: en.patch, editor: en.editor || rdEditor_() });
+            if (res && res.conflict) {
+              en.conflict = true; rdPendingPut_(id, en);
+              toast_('別の端末で先に直されていたため、保存しませんでした。報告を開いて確かめてください。');
+              continue;
+            }
+            rdPendingPut_(id, null);
+            if (res && res.state) applyReportEdit_(id, rdStateOf_(res.state));
+            if (res && !res.unchanged) sendDocFlush_(id);
+          } catch (e) {
+            if (rdTemporary_(e) || (e && e.sessionExpired)) { failed = true; break; }
+            rdPendingPut_(id, null);   // 送り直しても同じ（権限・消した報告など）
+            toast_('直しを保存できませんでした: ' + String((e && e.message) || e));
+          }
+        }
+      } finally { _rdQueueBusy = false; }
+      if (!failed && _rdQueueAgain) { setTimeout(rdSendPendingAll_, 0); return; }
+      if (failed) {
+        _rdQueueWait = Math.min(_rdQueueWait ? _rdQueueWait * 2 : 5000, 120000);
+        _rdQueueTimer = setTimeout(rdSendPendingAll_, _rdQueueWait);
+      } else {
+        _rdQueueWait = 0;
+      }
+    }
+    window.addEventListener('online', function () {
+      if (_rd && _rd.status === 'offline') rdFlush_(_rd);
+      rdSendPendingAll_();
+    });
+    /** 画面が裏に回る: 直しを端末に残し、送れる大きさなら keepalive でも送る（届かなくても次に開いたとき送る） */
+    function rdOnHide_() {
+      const s = _rd;
+      if (!s || s.conflict) return;
+      const left = rdPatch_(rdFieldsDom_(), s.saved);
+      if (Object.keys(left).length) {
+        clearTimeout(s.timer);
+        const en = { who: rdWho_(), base: s.base, patch: left, editor: rdEditor_(), at: Date.now() };
+        rdPendingPut_(s.id, en);
+        if (!s.busy && sessionToken && Date.now() < sessionExpiry) {
+          const body = JSON.stringify({ action: 'saveReport', sessionToken: sessionToken, id: s.id, base: en.base, patch: en.patch, editor: en.editor });
+          if (body.length < 60000) {
+            try { fetch(CONFIG.GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: body, redirect: 'follow', keepalive: true }).catch(function () {}); } catch (e) {}
+          }
         }
       }
+      if (s.savedAny) sendDocFlush_(s.id);
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') { rdOnHide_(); return; }
+      // 戻った: 裏に回るときに止めた保存を続ける（keepalive が届いていれば「変わらない」で終わり、表示が「保存しました」になる）
+      if (_rd && !_rd.conflict) rdFlush_(_rd);
+    });
+    window.addEventListener('pagehide', rdOnHide_);
+
+    // ----- 消す・元に戻す -----
+    window.deleteReportNow = async function () {
+      const d = _currentReportDetailV73;
+      if (!d || !d.canDelete || d.deleted) return;
+      const instore = String(d.mode || '').indexOf('店内') >= 0;
+      const preview = String(d.summary || d.transcript || '').replace(/\s+/g, ' ').slice(0, 60);
+      if (!confirm('この報告を削除しますか？\n\n【' + (d.tsDisplay || '') + '　' + (d.mode || '') + '】\n' + preview + '\n\n' +
+                   '・まとめ・一覧から外れます。30 日までは「マイレポート」の「消した報告」から元に戻せます\n' +
+                   (instore ? '・作成済みのミーティング資料には残ります。必要なら「まとめる」で作り直してください\n' : '') +
+                   '・誰がいつ削除したかは記録されます')) return;
+      const s = (_rd && _rd.id === d.id) ? _rd : null;
+      if (s) { clearTimeout(s.timer); clearTimeout(s.retryTimer); s.conflict = null; }
+      try {
+        await doWithLoading('削除しています…', runGasTask('deleteReport', { id: d.id }));
+      } catch (e) { console.error('deleteReport error:', e); return; }
+      rdPendingPut_(d.id, null);
+      if (s && _rd === s) { _rd = null; _currentReportDetailV73 = null; }   // 消した報告は保存しない（Doc は窓口が毎日 4 時に作り直す）
+      window.closeReportDetail();
+      removeReportFromLists_(d.id);
+      undoToast_('削除しました', function () { restoreReportNow_(d.id, false); });
     };
+
+    /** 元に戻す。fromDetail＝詳しく見る画面から（戻したらその画面を読み直す） */
+    async function restoreReportNow_(id, fromDetail) {
+      try {
+        await doWithLoading('元に戻しています…', runGasTask('restoreReport', { id: id }));
+      } catch (e) { console.error('restoreReport error:', e); return false; }
+      putBackReportInLists_(id);
+      toast_('元に戻しました');
+      if (fromDetail && _currentReportDetailV73 && _currentReportDetailV73.id === id) window.openReportDetail(id);
+      return true;
+    }
+
+    /** 約8秒の「削除しました［元に戻す］」 */
+    function undoToast_(text, onUndo) {
+      const old = document.querySelector('.sm-toast'); if (old) old.remove();
+      const t = el_('div', 'sm-toast sm-toast-undo');
+      t.setAttribute('role', 'status');
+      t.appendChild(el_('span', '', text));
+      const b = el_('button', 'sm-toast-btn', '元に戻す');
+      b.type = 'button';
+      b.addEventListener('click', function () { t.remove(); onUndo(); });
+      t.appendChild(b);
+      document.body.appendChild(t);
+      setTimeout(function () { t.remove(); }, 8000);
+    }
+
+    // ----- 直した・消した結果を、開いている一覧へその場で出す -----
+    //   印: 行・カードに data-rid（と送った日 data-rsent・種類 data-rkind）。中の data-rf="text"（本文・data-rmax で切る）・
+    //   "emg"（緊急）・"dept"・"day"（〇日の事）・"del"（削除済み＝まとめ資料の元の行だけ）
+    function eachReportEl_(id, fn) {
+      document.querySelectorAll('[data-rid]').forEach(function (el) { if (el.getAttribute('data-rid') === id) fn(el); });
+    }
+    function applyReportEdit_(id, st) {
+      if (_myReports) {
+        const it = _myReports.items.filter(function (x) { return x.id === id; })[0];
+        if (it) {
+          const s = String(st.content || '');
+          it.summary = s.length > 50 ? s.substring(0, 50) + '…' : s;
+          it.isEmergency = !!st.isEmergency; it.dept = st.dept || ''; it.targetDate = st.targetDate || it.sentDay || '';
+          if (document.getElementById('my-rpt-list')) renderMyRptList_();
+        }
+      }
+      eachReportEl_(id, function (el) {
+        if (el.closest('#my-rpt-list')) return;
+        el.querySelectorAll('[data-rf="text"]').forEach(function (t) {
+          const max = Number(t.getAttribute('data-rmax')) || 0;
+          const v = String(st.content || '');
+          t.textContent = v ? (max && v.length > max ? v.substring(0, max) + '…' : v) : '（内容なし）';
+        });
+        el.querySelectorAll('[data-rf="emg"]').forEach(function (b) { b.classList.toggle('hidden', !st.isEmergency); });
+        const m = reportMetaParts_(st.dept, st.targetDate, el.getAttribute('data-rsent') || '');
+        el.querySelectorAll('[data-rf="dept"]').forEach(function (b) { b.textContent = m.dept; b.classList.toggle('hidden', !m.dept); });
+        el.querySelectorAll('[data-rf="day"]').forEach(function (b) { b.textContent = m.day; b.classList.toggle('hidden', !m.day); });
+      });
+      if (_storeBoard && Array.isArray(_storeBoard.memos)) {
+        _storeBoard.memos.forEach(function (m) { if (m.id === id) { m.content = st.content; m.isEmergency = !!st.isEmergency; m.dept = st.dept || ''; m.targetDate = st.targetDate || ''; } });
+      }
+    }
+    function removeReportFromLists_(id) {
+      if (_myReports) {
+        const i = _myReports.items.findIndex(function (x) { return x.id === id; });
+        if (i >= 0) {
+          const it = _myReports.items.splice(i, 1)[0];
+          it.deletedAt = new Date().toISOString();
+          _myReports.deleted.unshift(it);
+          if (document.getElementById('my-rpt-list')) renderMyRptList_();
+        }
+      }
+      eachReportEl_(id, function (el) {
+        if (el.closest('#my-rpt-list') || el.closest('#my-rpt-deleted')) return;
+        if (el.getAttribute('data-rkind') === 'orig') {   // まとめ資料の元の行: 資料には残るので、削除済みの印だけ
+          el.classList.add('opacity-50');
+          el.querySelectorAll('[data-rf="del"]').forEach(function (b) { b.classList.remove('hidden'); });
+          return;
+        }
+        el.remove();
+      });
+      if (_storeBoard && Array.isArray(_storeBoard.memos)) {
+        const before = _storeBoard.memos.length;
+        _storeBoard.memos = _storeBoard.memos.filter(function (m) { return m.id !== id; });
+        if (before !== _storeBoard.memos.length) {
+          const cnt = document.getElementById('instore-memo-count');
+          if (cnt) cnt.innerText = _storeBoard.memos.length;
+        }
+      }
+    }
+    function putBackReportInLists_(id) {
+      if (_myReports) {
+        const i = _myReports.deleted.findIndex(function (x) { return x.id === id; });
+        if (i >= 0) {
+          const it = _myReports.deleted.splice(i, 1)[0];
+          delete it.deletedAt;
+          _myReports.items.push(it);
+          _myReports.items.sort(function (a, b) { const ka = myRptKey_(a), kb = myRptKey_(b); return ka < kb ? 1 : ka > kb ? -1 : 0; });
+          if (document.getElementById('my-rpt-list')) renderMyRptList_();
+        }
+      }
+      eachReportEl_(id, function (el) {
+        if (el.getAttribute('data-rkind') !== 'orig') return;
+        el.classList.remove('opacity-50');
+        el.querySelectorAll('[data-rf="del"]').forEach(function (b) { b.classList.add('hidden'); });
+      });
+      const ins = document.getElementById('instore-screen');
+      if (ins && !ins.classList.contains('hidden') && typeof window.loadStoreBoard === 'function') window.loadStoreBoard(true);
+    }
 
     // ====== 集計レポート 詳細モーダル ======
     let _currentAggDetailV73 = null;
@@ -2826,10 +3314,11 @@
               </details>
             `;
           }
+          // v88.22: data-rid＝元の報告を直した・消したら、この行にもその場で出す（資料そのものは作り直すまで前の中身）
           return `
-            <div class="bg-slate-50 rounded p-2 border border-slate-100 cursor-pointer active:bg-slate-100" onclick="window.openReportDetail('${safeId}')">
-              <div class="text-xs text-slate-500">${esc(r.time)} · ${esc(r.shop)} · ${esc(r.name)} · ${esc(r.mode)}${r.hasImage ? ' 🖼️' : ''}</div>
-              <div class="text-xs text-slate-700 break-words mt-1">${esc(sumPreview)}</div>
+            <div data-rid="${safeId}" data-rkind="orig" class="bg-slate-50 rounded p-2 border border-slate-100 cursor-pointer active:bg-slate-100" onclick="window.openReportDetail('${safeId}')">
+              <div class="text-xs text-slate-500">${esc(r.time)} · ${esc(r.shop)} · ${esc(r.name)} · ${esc(r.mode)}${r.hasImage ? ' 🖼️' : ''}<span data-rf="del" class="hidden ml-1 text-red-700 font-bold">（削除済み）</span></div>
+              <div class="text-xs text-slate-700 break-words mt-1" data-rf="text" data-rmax="100">${esc(sumPreview)}</div>
             </div>
           `;
         }).join('') + '</div>';
@@ -2959,6 +3448,7 @@
           try { clearDraft_(); } catch (e) { /* 下書きが無い場合もある */ }
           try { forgetOsechiOnDevice_(); } catch (e) { /* おせち受注: 前の人の作りかけ・札を引き継がない */ }
           try { forgetHelp_(); } catch (e) { /* v88.20: 前の人が受け取った説明（本部の使い方など）を引き継がない */ }
+          try { localStorage.removeItem(RD_PENDING_KEY); } catch (e) { /* v88.22: 前の人の、送れていない報告の直しを引き継がない */ }
           console.log('別のアカウントで入ったため、端末に残していた設定と下書きを引き継ぎませんでした');
         }
         if (now) localStorage.setItem('last_login_email', now);
@@ -3126,6 +3616,8 @@
       //   （読み直しが走る場合は尋ねずに次回へ回す）
       checkForUpdate_().then(function () { restoreDraftIfAny_(); },
                              function () { restoreDraftIfAny_(); });
+      recMetaFill_();                        // v88.22: 録音のカードの部門といつの事
+      setTimeout(rdSendPendingAll_, 1500);   // v88.22: 前に送れなかった報告の直しを、裏で1本ずつ送る
     };
 
     // HQアラートを完了として記録・画面から消す
@@ -4436,6 +4928,7 @@
           images   : images.slice(),
           instore  : !!(insEl && !insEl.classList.contains('hidden')),
           requestId: _pendingRequestId || '',   // v88.0: 送っている途中なら、その番号で送り直す
+          meta     : recMetaGet_(),               // v88.22: 部門といつの事
           reason   : reason || ''
         };
         return draftTx_('readwrite', function (store) { return store.put(rec, DRAFT_KEY); })
@@ -4517,6 +5010,7 @@
       }
       images = imgs.slice(0, 5);
       updateImagePreview();
+      recMetaSet_(d.meta);   // v88.22
       await clearDraft_();
       // 店内画面で記録していたなら、その画面へ戻す
       if (d.instore && typeof window.openInstore === 'function') window.openInstore();
@@ -4544,6 +5038,7 @@
       document.getElementById('rec-status').innerText = "READY";
       updateBtns(false);
       updateImagePreview();
+      recMetaSet_(null);   // v88.22
       clearDraft_();
     }
 
@@ -4672,17 +5167,18 @@
 
       if (photoOnly) {
         const what = (mode === '店内') ? '店内メモとして記録' : '「' + mode + '」として送信';
-        if (!confirm('音声は録音されていません。\n\n写真' + images.length + '枚だけを' + what + 'しますか？' +
+        if (!confirm(recMetaLine_() + '音声は録音されていません。\n\n写真' + images.length + '枚だけを' + what + 'しますか？' +
                      (mode === '巡回' ? '\n\n※これは本部巡回者用の報告先です' : ''))) return;
       } else if (o.confirmText) {
-        if (!confirm(o.confirmText)) return;
+        if (!confirm(recMetaLine_() + o.confirmText)) return;
       } else if (mode === '巡回') {
-        if (!confirm("【確認】\nこれは本部巡回者用の報告先ですがよろしいですか？")) return;
+        if (!confirm(recMetaLine_() + "【確認】\nこれは本部巡回者用の報告先ですがよろしいですか？")) return;
       } else {
-        if (!confirm(mode + " として送信しますか？")) return;
+        if (!confirm(recMetaLine_() + mode + " として送信しますか？")) return;
       }
 
       const emgEl = document.getElementById(o.emergencyId || 'chk-emg');
+      const meta = recMetaGet_();   // v88.22: 部門といつの事（確かめの文で見せたもの＝送るもの）
 
       // v88.0: 送信番号。二度押し・通信切れの再送・下書きからの送り直しでも同じ番号を送る（サーバーが1件にする）
       if (!_pendingRequestId) _pendingRequestId = newRequestId_();
@@ -4720,7 +5216,9 @@
               mode: mode,
               isEmergency: !!(emgEl && emgEl.checked),
               imageBase64List: imageBase64List,
-              location: loc
+              location: loc,
+              dept: meta.dept,             // v88.22: 空＝未選択
+              targetDate: meta.targetDate  // v88.22: 空＝送った日
             };
             loadStage_(photoOnly ? "写真を送信中..." : "AI解析・送信中...");
 
@@ -4765,6 +5263,7 @@
               document.getElementById('rec-status').innerText = "READY";
               if (emgEl) emgEl.checked = false;
               updateBtns(false); updateImagePreview();
+              recMetaSet_(null);   // v88.22: 次の記録は未選択・今日から
               clearDraft_(); // 送信できたので下書きは要らない
 
               const timingNote = _isAdminUi ? submitTimingNote_(res && res.timing) : '';
@@ -5406,79 +5905,162 @@
     /**
      * v88.16: マイレポートの2つの一覧を読む。0.3 秒を超えたら真ん中にハチ。
      *   通信の失敗（やり直せば直る）は「もう一度」（前の版は黙って「まだ報告がありません」にしていた）。両方とも空なら空のカード
+     * v88.22: 自分の報告は getMyReports（部門・いつの事つき・消した報告 30 日）。部門と日付で、画面の中で絞る（窓口へ取りに行かない）
      */
+    let _myReports = null;      // { items, deleted, depts, more }
+    let _myAggregated = [];
+    const _myFilter = { dept: '*', day: '' };
+    function myRptKey_(i) { return String(i.sentDay || '') + ' ' + String(i.date || '').slice(6); }
     function loadMyReports_() {
       const body = document.getElementById('sub-body');
       waitIn_(body, 'マイレポートを読み込んでいます…');
       const soft = function (p) { return p.catch(function (e) { return { __err: e }; }); };
       Promise.all([
-        soft(runGasTask('getMyHistory')),
+        soft(runGasTask('getMyReports')),
         soft(runGasTask('getAggregatedReports'))
-      ]).then(function (results) {
-        const netErr = results.map(function (r) { return r && r.__err; }).filter(isRetryable_)[0];
+      ]).then(async function (results) {
+        let mine = results[0];
+        // 窓口が前の版（getMyReports が無い）のときは、前の道で読む（窓口の貼り直しより先に画面が届いても動く）
+        if (mine && mine.__err && mine.__err.serverError && String(mine.__err.message || '').indexOf('不明なアクション') >= 0) {
+          mine = await soft(runGasTask('getMyHistory').then(function (h) { return { items: Array.isArray(h) ? h : [], deleted: [], old: true }; }));
+        }
+        const netErr = [mine, results[1]].map(function (r) { return r && r.__err; }).filter(isRetryable_)[0];
         if (netErr && failIn_(body, netErr, 'マイレポートを読み込めませんでした', loadMyReports_)) return;
-        const history = Array.isArray(results[0]) ? results[0] : [];
-        const aggregated = Array.isArray(results[1]) ? results[1] : [];
-        if (!history.length && !aggregated.length) {
+        const my = (mine && Array.isArray(mine.items)) ? mine : { items: [], deleted: [] };
+        if (Array.isArray(my.depts) && my.depts.length) _reportDepts = my.depts.slice();
+        _myReports = { items: my.items.slice(), deleted: (my.deleted || []).slice(), more: !!my.more, old: !!my.old };
+        _myAggregated = Array.isArray(results[1]) ? results[1] : [];
+        if (!_myReports.items.length && !_myReports.deleted.length && !_myAggregated.length) {
           emptyIn_(body, { title: 'まだ報告がありません', text: '送った報告と、届いたまとめが、ここに並びます。',
             actionLabel: 'ホームへ戻る', onAction: function () { window.closeSub(); } });
           return;
         }
-
-        // v75.0(①②): まとめレポートはサーバー側で権限フィルタ済み。
-        //   本部メンバー＝全まとめ／それ以外＝自分が作成した巡回まとめ＋自店舗宛に共有された巡回まとめのみ
-        const isHqViewer = _isHqMemberUi; // v84.0: 所属で判断（役割では決めない）
-        const aggExplain = isHqViewer
-          ? '・<b>まとめレポート</b>（巡回まとめ/速報/朝刊）＝下の「まとめレポート」一覧。複数の報告を1つに集約したものです。'
-          : '・<b>巡回まとめ・受信レポート</b>＝自分が作成した巡回まとめと、本部から自店舗宛に共有された巡回レポートが表示されます。';
-
-        const explainer = `
-          <details class="bg-slate-50 border border-slate-200 rounded-lg mb-3 mx-1">
-            <summary class="px-3 py-2 text-xs font-bold text-slate-500 cursor-pointer select-none">📁 報告書はどこに保存される？</summary>
-            <div class="px-3 pb-3 text-[11px] text-slate-500 leading-relaxed space-y-1">
-              <div>・<b>自分の報告</b>（日報/巡回/苦情/提案など）＝下の「自分の報告」一覧。1件ずつ記録され、自分だけが閲覧・修正できます。</div>
-              <div>${aggExplain}</div>
-              <div>・「詳細」ボタンから<b>この画面内で中身の確認</b>ができます（共有ドライブを開く必要はありません）。</div>
-            </div>
-          </details>`;
-
-        const historySection = `
-          <div class="px-1 pt-1 pb-1 text-xs font-bold text-slate-600 flex items-center gap-1">
-            <span class="material-icons text-sm text-green-600">edit_note</span>自分の報告（${history.length}）
-          </div>
-          ${history.length ? window.renderHistoryRows_(history) : '<div class="px-3 py-4 text-center text-slate-400 text-xs">まだ報告がありません</div>'}`;
-
-        const aggTitle = isHqViewer ? 'まとめレポート' : '巡回まとめ・受信レポート';
-        const aggEmpty = isHqViewer ? '今月のまとめはまだありません' : '巡回まとめ・共有されたレポートはありません';
-        const aggregatedSection = `
-          <div class="px-1 pt-4 pb-1 text-xs font-bold text-slate-600 flex items-center gap-1">
-            <span class="material-icons text-sm text-teal-600">summarize</span>${aggTitle}（${aggregated.length}）
-          </div>
-          ${aggregated.length ? window.renderAggregatedRows_(aggregated) : '<div class="px-3 py-4 text-center text-slate-400 text-xs">' + aggEmpty + '</div>'}`;
-
-        body.innerHTML = explainer + historySection + aggregatedSection;
+        renderMyReports_();
       }).catch(function (e) {
         body.innerHTML = '<div class="p-8 text-center text-red-500 text-sm">読み込みエラー: ' + window.escapeHtmlV73(e.message || String(e)) + '</div>';
       });
     }
 
-    // 個別報告 行レンダラ（showHistory / openMyReports 共用）
+    function renderMyReports_() {
+      const body = document.getElementById('sub-body');
+      const aggregated = _myAggregated;
+      // v75.0(①②): まとめレポートはサーバー側で権限フィルタ済み。
+      //   本部メンバー＝全まとめ／それ以外＝自分が作成した巡回まとめ＋自店舗宛に共有された巡回まとめのみ
+      const isHqViewer = _isHqMemberUi; // v84.0: 所属で判断（役割では決めない）
+      const aggExplain = isHqViewer
+        ? '・<b>まとめレポート</b>（巡回まとめ/速報/朝刊）＝下の「まとめレポート」一覧。複数の報告を1つに集約したものです。'
+        : '・<b>巡回まとめ・受信レポート</b>＝自分が作成した巡回まとめと、本部から自店舗宛に共有された巡回レポートが表示されます。';
+      const explainer = `
+        <details class="bg-slate-50 border border-slate-200 rounded-lg mb-3 mx-1">
+          <summary class="px-3 py-2 text-xs font-bold text-slate-500 cursor-pointer select-none">📁 報告書はどこに保存される？</summary>
+          <div class="px-3 pb-3 text-[11px] text-slate-500 leading-relaxed space-y-1">
+            <div>・<b>自分の報告</b>（日報/巡回/苦情/提案など）＝下の「自分の報告」一覧。1件ずつ記録され、自分だけが閲覧・修正・削除できます。</div>
+            <div>${aggExplain}</div>
+            <div>・「詳細」ボタンから<b>この画面内で中身の確認</b>ができます（共有ドライブを開く必要はありません）。</div>
+          </div>
+        </details>`;
+      // 絞り込み（部門・いつの事）。選び直しても窓口へは行かない
+      const filters = _myReports.old ? '' : `
+        <div class="flex flex-wrap items-end gap-2 px-1 pb-2">
+          <label class="text-xs font-bold text-slate-500">部門<br>
+            <select id="my-f-dept" class="mt-1 h-10 border border-slate-300 rounded-lg px-2 text-sm bg-white font-normal text-slate-700"></select></label>
+          <label class="text-xs font-bold text-slate-500">いつの事<br>
+            <input id="my-f-day" type="date" class="mt-1 h-10 border border-slate-300 rounded-lg px-2 text-sm bg-white font-normal text-slate-700"></label>
+          <button type="button" id="my-f-clear" class="hidden h-10 px-3 text-xs font-bold text-slate-600 border border-slate-300 rounded-lg bg-white">絞り込みを外す</button>
+        </div>`;
+      const aggTitle = isHqViewer ? 'まとめレポート' : '巡回まとめ・受信レポート';
+      const aggEmpty = isHqViewer ? '今月のまとめはまだありません' : '巡回まとめ・共有されたレポートはありません';
+      body.innerHTML = explainer + `
+        <div class="px-1 pt-1 pb-1 text-xs font-bold text-slate-600 flex items-center gap-1">
+          <span class="material-icons text-sm text-green-600">edit_note</span><span id="my-rpt-title">自分の報告</span>
+        </div>
+        ${filters}
+        <div id="my-rpt-list"></div>
+        <div id="my-rpt-deleted"></div>
+        <div class="px-1 pt-4 pb-1 text-xs font-bold text-slate-600 flex items-center gap-1">
+          <span class="material-icons text-sm text-teal-600">summarize</span>${aggTitle}（${aggregated.length}）
+        </div>
+        ${aggregated.length ? window.renderAggregatedRows_(aggregated) : '<div class="px-3 py-4 text-center text-slate-400 text-xs">' + aggEmpty + '</div>'}`;
+      const fd = document.getElementById('my-f-dept');
+      if (fd) {
+        const add = function (v, t) { const o = document.createElement('option'); o.value = v; o.textContent = t; fd.appendChild(o); };
+        add('*', 'すべて'); add('', '未選択');
+        _reportDepts.forEach(function (d) { add(d, d); });
+        fd.value = _myFilter.dept;
+        if (fd.value !== _myFilter.dept) { _myFilter.dept = '*'; fd.value = '*'; }
+        const fday = document.getElementById('my-f-day');
+        fday.value = _myFilter.day;
+        fd.addEventListener('change', function () { _myFilter.dept = fd.value; renderMyRptList_(); });
+        fday.addEventListener('change', function () { _myFilter.day = fday.value; renderMyRptList_(); });
+        document.getElementById('my-f-clear').addEventListener('click', function () {
+          _myFilter.dept = '*'; _myFilter.day = ''; fd.value = '*'; fday.value = ''; renderMyRptList_();
+        });
+      }
+      renderMyRptList_();
+    }
+
+    /** 自分の報告の一覧と「消した報告」だけを描き直す（絞り込み・直した・消した・戻したとき） */
+    function renderMyRptList_() {
+      const host = document.getElementById('my-rpt-list');
+      if (!host || !_myReports) return;
+      const all = _myReports.items;
+      const list = all.filter(function (i) {
+        if (_myFilter.dept !== '*' && String(i.dept || '') !== _myFilter.dept) return false;
+        if (_myFilter.day && String(i.targetDate || i.sentDay || '') !== _myFilter.day) return false;
+        return true;
+      });
+      const filtered = _myFilter.dept !== '*' || !!_myFilter.day;
+      const title = document.getElementById('my-rpt-title');
+      if (title) title.textContent = '自分の報告（' + (filtered ? list.length + ' / ' + all.length : all.length) + (_myReports.more ? '・新しい 200 件' : '') + '）';
+      const clr = document.getElementById('my-f-clear');
+      if (clr) clr.classList.toggle('hidden', !filtered);
+      host.innerHTML = list.length ? window.renderHistoryRows_(list)
+        : '<div class="px-3 py-4 text-center text-slate-400 text-xs">' + (filtered ? '選んだ部門・日の報告はありません' : 'まだ報告がありません') + '</div>';
+      const dh = document.getElementById('my-rpt-deleted');
+      if (!dh) return;
+      const del = _myReports.deleted;
+      if (!del.length) { dh.innerHTML = ''; return; }
+      const esc = window.escapeHtmlV73;
+      const wasOpen = !!dh.querySelector('details[open]');
+      dh.innerHTML = `
+        <details class="mx-1 mt-3 bg-white border border-slate-200 rounded-lg"${wasOpen ? ' open' : ''}>
+          <summary class="px-3 py-2 text-xs font-bold text-slate-600 cursor-pointer select-none">🗑 消した報告（${del.length}）— 30 日までは元に戻せます</summary>
+          ${del.map(function (i) {
+            return `<div data-rid="${esc(i.id)}" class="px-3 py-2 border-t border-slate-100 flex items-center gap-2">
+              <div class="flex-1 min-w-0">
+                <div class="text-[11px] text-slate-500">${esc(i.date || '')} · ${esc(i.mode || '')}</div>
+                <div class="text-xs text-slate-500 line-through break-words">${esc(i.summary || '')}</div>
+              </div>
+              <button type="button" data-restore class="flex-shrink-0 h-10 px-3 text-xs font-bold text-green-700 border border-green-600 rounded-lg bg-white">↩ 元に戻す</button>
+            </div>`;
+          }).join('')}
+        </details>`;
+      // 報告の番号を台本の字に混ぜない（押した行の data-rid から読む）
+      dh.querySelectorAll('[data-restore]').forEach(function (b) {
+        b.addEventListener('click', function () { restoreReportNow_(b.closest('[data-rid]').getAttribute('data-rid'), false); });
+      });
+    }
+
+    // 個別報告 行レンダラ（showHistory / openMyReports 共用）。v88.22: 行に data-rid（直した・消した結果をその場で出す）・部門と〇日の事
     window.renderHistoryRows_ = function (list) {
+      const esc = window.escapeHtmlV73;
       return list.map(function (i) {
-        const safeId      = window.escapeHtmlV73(i.id      || '');
-        const safeDate    = window.escapeHtmlV73(i.date    || '');
-        const safeMode    = window.escapeHtmlV73(i.mode    || '');
-        const safeSummary = window.escapeHtmlV73(i.summary || '');
-        const emergencyBadge = i.isEmergency ? '<span class="text-red-600 font-bold text-xs">🚨 緊急</span> ' : '';
+        const m = reportMetaParts_(i.dept, i.targetDate, i.sentDay);
         const wrapperClass = i.isEmergency ? 'border-l-4 border-red-500 bg-red-50' : 'bg-white';
         return `
-          <div class="${wrapperClass} p-3 border-b border-slate-100">
+          <div data-rid="${esc(i.id || '')}" data-rsent="${esc(i.sentDay || '')}" data-rkind="mine" class="${wrapperClass} p-3 border-b border-slate-100">
             <div class="flex justify-between items-start gap-2">
               <div class="flex-1 min-w-0">
-                <div class="text-xs text-slate-500 mb-1">${safeDate} · ${emergencyBadge}<span class="font-bold">${safeMode}</span></div>
-                <div class="text-sm text-slate-700 break-words">${safeSummary}</div>
+                <div class="text-xs text-slate-500 mb-1 flex flex-wrap items-center gap-x-1 gap-y-0.5">
+                  <span>${esc(i.date || '')} ·</span>
+                  <span data-rf="emg" class="text-red-600 font-bold${i.isEmergency ? '' : ' hidden'}">🚨 緊急</span>
+                  <span class="font-bold">${esc(i.mode || '')}</span>
+                  <span data-rf="dept" class="px-1.5 rounded bg-slate-100 text-slate-700 font-bold${m.dept ? '' : ' hidden'}">${esc(m.dept)}</span>
+                  <span data-rf="day" class="px-1.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold${m.day ? '' : ' hidden'}">${esc(m.day)}</span>
+                </div>
+                <div class="text-sm text-slate-700 break-words" data-rf="text" data-rmax="50">${esc(i.summary || '')}</div>
               </div>
-              <button onclick="window.openReportDetail('${safeId}')" class="flex-shrink-0 text-xs text-blue-600 font-bold px-3 py-1.5 rounded border border-blue-200 bg-blue-50 active:bg-blue-100">詳細 ›</button>
+              <button onclick="window.openReportDetail('${esc(i.id || '')}')" class="flex-shrink-0 text-xs text-blue-600 font-bold px-3 py-1.5 rounded border border-blue-200 bg-blue-50 active:bg-blue-100">詳細 ›</button>
             </div>
           </div>`;
       }).join('');
@@ -6172,13 +6754,13 @@
     };
 
     // v76.2: 画面に表示するバージョン。リリースのたびにここを上げる
-    const APP_VERSION = 'v88.21';
+    const APP_VERSION = 'v88.22';
 
     // v79.1: このフロントが正しく動くために必要なサーバー（GAS）の最低版数。
     //   サーバー側に関数を足したら、その版数をここに書く。古ければ画面で警告する。
     //   GAS は人が貼り替えて手動でデプロイする層で、version を画面で確かめられないと
     //   「貼ったつもりで貼れていない」に症状が出るまで気づけないため。
-    const REQUIRED_GAS_VERSION = 'v88.2';
+    const REQUIRED_GAS_VERSION = 'v88.13';   // v88.22: saveReport・deleteReport・restoreReport・getMyReports・flushReportDoc
     let _gasVersion = '';
 
     /** 'v79.1' → 79001 のように比べられる数にする（文字列比較だと v79.10 < v79.9 になる） */
@@ -6339,6 +6921,8 @@
       //（戻し忘れるとホーム画面から録音できなくなるため、閉じる処理はここに一本化する）
       if (id === 'instore-screen') moveRecorderTo_('home-recorder-slot');
       el.classList.add('hidden');
+      // v88.22: 報告の詳しく見る画面は、どの道で閉じても（✕・閉じる・端末の戻る・ほかの画面を開く）残りを保存し、Doc を作り直す
+      if (id === 'report-detail-modal') rdOnClosed_();
       // v80.1: どの経路で閉じても背後のスクロールが戻るように、ここで必ず取り直す
       //（呼び出し側での呼び忘れが「スクロールできないまま」になるため）
       updateBodyScrollLock_();
@@ -6554,8 +7138,11 @@
     /** 文章と写真をセットで見せるカード（画面表示用） */
     function memoCardHtml_(m) {
       const esc = window.escapeHtmlV73;
-      const badge = m.isEmergency
-        ? '<span class="text-[10px] font-bold text-red-600 bg-red-50 border border-red-200 rounded px-1 ml-1">重要</span>' : '';
+      // v88.22: 緊急・部門・〇日の事の印は、直したらその場で変わるように data-rf で持つ（無いときは隠す）
+      const meta = reportMetaParts_(m.dept, m.targetDate || m.sentDay, m.sentDay);
+      const badge = '<span data-rf="emg" class="text-[10px] font-bold text-red-600 bg-red-50 border border-red-200 rounded px-1 ml-1' + (m.isEmergency ? '' : ' hidden') + '">重要</span>' +
+        '<span data-rf="dept" class="text-[10px] font-bold text-slate-700 bg-slate-100 rounded px-1 ml-1' + (meta.dept ? '' : ' hidden') + '">' + esc(meta.dept) + '</span>' +
+        '<span data-rf="day" class="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1 ml-1' + (meta.day ? '' : ' hidden') + '">' + esc(meta.day) + '</span>';
       const imgs = (m.imageUrls && m.imageUrls.length)
         ? '<div class="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-2">' + m.imageUrls.map(function (u, i) {
             return '<button type="button" onclick="event.stopPropagation(); window.openPhotoViewer(this)" class="block w-full rounded overflow-hidden border border-slate-200 bg-white" title="タップで大きく表示">' +
@@ -6567,12 +7154,13 @@
       const tap = m.id
         ? ' onclick="window.openReportDetail(\'' + esc(m.id) + '\')" class="cursor-pointer active:bg-slate-50 '
         : ' class="';
-      return '<div' + tap + 'bg-white rounded-xl p-3 border ' + (m.isEmergency ? 'border-red-200' : 'border-slate-200') + '">' +
+      const rid = m.id ? ' data-rid="' + esc(m.id) + '" data-rsent="' + esc(m.sentDay || '') + '" data-rkind="memo"' : '';
+      return '<div' + rid + tap + 'bg-white rounded-xl p-3 border ' + (m.isEmergency ? 'border-red-200' : 'border-slate-200') + '">' +
         '<div class="flex items-center justify-between gap-2">' +
         '<div class="text-[11px] text-slate-500">' + esc(m.time) + ' ・ ' + esc(m.name) + badge + '</div>' +
         (m.id ? '<span class="text-[10px] font-bold text-teal-700 flex-shrink-0">詳しく見る ›</span>' : '') +
         '</div>' +
-        '<div class="text-sm text-slate-700 whitespace-pre-wrap break-words mt-1">' + esc(m.content || '（内容なし）') + '</div>' +
+        '<div class="text-sm text-slate-700 whitespace-pre-wrap break-words mt-1" data-rf="text">' + esc(m.content || '（内容なし）') + '</div>' +
         imgs + '</div>';
     }
 
