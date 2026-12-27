@@ -110,6 +110,12 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Smart Record</title>
+  <!-- home-icon -->
+  <link rel="icon" href="home/tab.svg?v=c77f387f" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="home/icon-180.png?v=c77f387f">
+  <link rel="manifest" href="home/manifest.webmanifest?v=c77f387f">
+  <meta name="apple-mobile-web-app-title" content="スマレコ">
+  <!-- /home-icon -->
   <!-- v83.0: Google から戻ったアドレスの # 以降（トークン）を、外部のスクリプトが読み込まれる前に取り出してアドレスから消す -->
   <script>
     (function () {
@@ -148,7 +154,6 @@
     })();
   </script>
   <!-- v88.16: 画面の小さな印（favicon）は無し＝ブラウザが /favicon.ico を取りに行って 404 のエラーを出さないように、空の印を置く -->
-  <link rel="icon" href="data:,">
 
   <!-- Libraries（v88.12: 外の CDN から読まず、app.html と同じ場所の vendor/ に置いた写しを読む。版は写しで固定＝Tailwind 3.4.17・Leaflet 1.9.4・Material Icons v145） -->
   <script src="vendor/tailwindcss-3.4.17/tailwind.js"></script>
@@ -156,8 +161,8 @@
   <link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css" />
   <script src="vendor/leaflet-1.9.4/leaflet.js"></script>
   <!-- v88.16: 待ちのハチ（共通の部品 _共通\ミツバチ の写し・make_copies.py が入れる・手で直さない） -->
-  <link rel="stylesheet" href="mitsubachi.css?v=0.4.1">
-  <script src="mitsubachi.js?v=0.4.1" defer></script>
+  <link rel="stylesheet" href="mitsubachi.css?v=0.5.1">
+  <script src="mitsubachi.js?v=0.5.1" defer></script>
   <!-- Google Sign-In -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 
@@ -1229,36 +1234,24 @@
     </div>
   </div>
 
-  <!-- 初回登録・プロフィール編集画面 -->
-  <div id="screen-register" class="hidden fixed inset-0 bg-white z-[9998] flex flex-col items-center justify-center p-8">
-    <div class="w-full max-w-sm">
-      <div class="text-center mb-8">
-        <div class="w-16 h-16 bg-green-700 rounded-2xl flex items-center justify-center mx-auto mb-4">
-          <span class="material-icons text-white text-3xl">person</span>
+  <!-- v88.23: 名簿に無い人の画面。入力は無い（所属は管理者が名簿で決める）。「登録をお願いする」を押すだけ -->
+  <div id="screen-register" class="hidden fixed inset-0 bg-white z-[9998] flex flex-col">
+    <div class="header-bg text-white px-5 py-4 flex items-center gap-2 flex-shrink-0">
+      <span class="material-icons text-green-200">mic_none</span>
+      <span class="text-lg font-bold tracking-wide">Smart Record</span>
+    </div>
+    <div class="flex-grow overflow-y-auto px-6 pt-14 pb-10">
+      <div class="w-full max-w-sm mx-auto text-center">
+        <div class="w-16 h-16 rounded-full bg-amber-100 text-amber-900 flex items-center justify-center mx-auto mb-4">
+          <span id="register-icon" class="material-icons text-3xl">person</span>
         </div>
-        <h2 id="register-title" class="text-xl font-bold text-slate-800">プロフィール設定</h2>
-        <p class="text-sm text-slate-500 mt-1">名前と所属を入力してください</p>
-      </div>
-      <div class="bg-slate-50 rounded-2xl p-6 border border-slate-200 space-y-4">
-        <div>
-          <label class="text-xs font-bold text-slate-600 block mb-1">氏名</label>
-          <input id="register-name" type="text" placeholder="例：田中 太郎"
-            class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-green-600">
-          <p id="register-name-store-note" class="hidden text-[11px] text-slate-500 mt-1">
-            店舗のアカウントは、名前が店舗名になります（何人で使っても同じ名前です）</p>
-        </div>
-        <div>
-          <label class="text-xs font-bold text-slate-600 block mb-1">所属</label>
-          <select id="register-shop"
-            class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-green-600 bg-white">
-            <option value="">読み込み中...</option>
-          </select>
-        </div>
-        <p id="register-error" class="hidden text-xs text-red-600 font-bold"></p>
-        <button onclick="submitRegister()"
-          class="w-full bg-green-700 text-white rounded-xl py-3 font-bold text-sm btn-press">
-          保存して開始
-        </button>
+        <h2 id="register-title" class="text-xl font-bold text-slate-800">名簿に、まだ登録がありません</h2>
+        <p id="register-account" class="text-sm text-slate-600 mt-2 break-all"></p>
+        <button type="button" id="register-ask" onclick="window.askRegistration()"
+          class="btn-press w-full min-h-[48px] mt-6 bg-green-700 text-white rounded-xl font-bold text-base flex items-center justify-center gap-2"></button>
+        <p id="register-note" role="status" aria-live="polite" class="min-h-[28px] text-base text-slate-700 mt-4 leading-relaxed"></p>
+        <button type="button" onclick="window.leaveRegister()"
+          class="mt-8 min-h-[44px] px-3 text-sm text-slate-600 underline">別のアカウントでログインする</button>
       </div>
     </div>
   </div>
@@ -1288,7 +1281,7 @@
           </div>
         </div>
         <div class="flex items-center space-x-2">
-          <button onclick="window.openEditProfile()" class="p-2 bg-white/10 hover:bg-white/20 active:bg-white/30 rounded-full transition-colors" title="プロフィール編集"><span class="material-icons text-white text-sm">manage_accounts</span></button>
+          <button onclick="window.openMyProfile()" class="p-2 bg-white/10 hover:bg-white/20 active:bg-white/30 rounded-full transition-colors" title="あなたの登録" aria-label="あなたの登録"><span class="material-icons text-white text-sm">manage_accounts</span></button>
           <button onclick="window.signOut()" class="p-2 bg-white/10 hover:bg-white/20 active:bg-white/30 rounded-full transition-colors" title="サインアウト"><span class="material-icons text-white text-sm">logout</span></button>
           <button id="btn-admin-menu" onclick="window.toggleMenu()" class="hidden p-2 bg-white/10 hover:bg-white/20 active:bg-white/30 rounded-full transition-colors"><span class="material-icons text-white">settings</span></button>
         </div>
@@ -1383,7 +1376,7 @@
         <div class="flex items-start gap-3">
           <span class="material-icons text-slate-400 text-2xl">info</span>
           <div class="min-w-0">
-            <div class="text-sm font-bold text-slate-700">本部への報告は店長が行います</div>
+            <div id="hq-report-blocked-title" class="text-sm font-bold text-slate-700">本部への報告は店長が行います</div>
             <div id="hq-report-blocked-text" class="text-xs text-slate-500 mt-1 leading-relaxed"></div>
           </div>
         </div>
@@ -1724,6 +1717,14 @@
     </div>
   </div>
   </div>
+  <!-- v88.23: あなたの登録（見るだけ）。階層4＝どの画面から開いても、閉じるとその画面に戻る。中身は openMyProfile が作る -->
+  <div id="profile-screen" class="hidden fixed inset-0 app-pane bg-slate-50 z-[6000] flex flex-col" role="dialog" aria-label="あなたの登録">
+    <div class="flex items-center p-4 bg-green-800 shadow-sm flex-shrink-0">
+      <button onclick="window.closeMyProfile()" class="p-2 -ml-2 text-white"><span class="material-icons">arrow_back</span></button>
+      <h2 class="text-lg font-bold ml-2 text-white">あなたの登録</h2>
+    </div>
+    <div id="profile-body" class="flex-grow overflow-y-auto p-4 pb-20"></div>
+  </div>
   <!-- Store Selection Screen -->
   <div id="shop-select-screen" class="hidden fixed inset-0 app-pane bg-slate-50 z-[2000] flex flex-col">
     <div class="flex items-center p-4 border-b bg-white shadow-sm sticky top-0 z-10"><button
@@ -1759,7 +1760,7 @@
       </div>
       <!-- v78.1: ホームと同じ操作をここにも置く。モードを変えても道具の場所が変わらないようにする -->
       <div class="flex items-center space-x-1 flex-shrink-0">
-        <button onclick="window.openEditProfile()" class="p-2 bg-white/10 active:bg-white/30 rounded-full transition-colors" title="プロフィール編集"><span class="material-icons text-white text-sm">manage_accounts</span></button>
+        <button onclick="window.openMyProfile()" class="p-2 bg-white/10 active:bg-white/30 rounded-full transition-colors" title="あなたの登録" aria-label="あなたの登録"><span class="material-icons text-white text-sm">manage_accounts</span></button>
         <button onclick="window.signOut()" class="p-2 bg-white/10 active:bg-white/30 rounded-full transition-colors" title="サインアウト"><span class="material-icons text-white text-sm">logout</span></button>
         <button onclick="window.toggleMenu()" class="p-2 bg-white/10 active:bg-white/30 rounded-full transition-colors" title="メニュー"><span class="material-icons text-white">settings</span></button>
       </div>
@@ -1904,7 +1905,7 @@
       <button onclick="window.closeHqMeetings()" class="flex items-center gap-1 px-2 py-2 -ml-2 text-white active:bg-white/20 rounded"><span class="material-icons">arrow_back</span><span class="text-xs font-bold">ホーム</span></button>
       <div class="ml-1 flex-1 min-w-0">
         <h2 class="text-base font-bold text-white truncate">店舗から届いた報告</h2>
-        <p class="text-[11px] text-indigo-100 truncate">確認して、ナレッジへ出す（本部）・<span id="hqm-version" class="font-mono">-</span></p>
+        <p class="text-[11px] text-indigo-100 truncate"><span id="hqm-lead">確認して、ナレッジへ出す（本部）</span>・<span id="hqm-version" class="font-mono">-</span></p>
       </div>
       <div class="flex items-center space-x-1 flex-shrink-0">
         <button onclick="window.signOut()" class="p-2 bg-white/10 active:bg-white/30 rounded-full" title="サインアウト"><span class="material-icons text-white text-sm">logout</span></button>
@@ -1923,7 +1924,7 @@
     <div id="hqm-body" class="flex-grow overflow-y-auto p-4 space-y-4 pb-24">
       <div class="p-8 text-center text-slate-400 text-sm">読み込み中…</div>
     </div>
-    <div class="p-3 bg-white border-t sticky bottom-0 z-10">
+    <div id="hqm-foot" class="p-3 bg-white border-t sticky bottom-0 z-10">
       <button onclick="window.runMeetingHighlights()"
         class="btn-press w-full py-3.5 bg-indigo-700 text-white rounded-xl font-bold text-sm flex items-center justify-center active:scale-95 transition-transform">
         <span class="material-icons text-base mr-1">auto_awesome</span>この日の全店ハイライトを作成
@@ -1957,9 +1958,11 @@
         <option value="">すべての区分</option>
         <option value="admin">本部の管理者</option>
         <option value="hq">本部の方</option>
+        <option value="hqview">本部（見るだけ）の方</option>
         <option value="lead">店長</option>
         <option value="member">店舗の方</option>
         <option value="store">店舗アカウント</option>
+        <option value="ask">登録のお願い</option>
       </select>
       <select id="users-shop" onchange="window.renderUsers()"
         class="flex-1 min-w-0 border border-slate-300 rounded-lg px-2 py-2 text-xs bg-white focus:outline-none focus:border-indigo-500">
@@ -1980,7 +1983,7 @@
         <p class="text-[11px] text-amber-50 truncate">本部が選んだ他店の資料</p>
       </div>
       <div class="flex items-center space-x-1 flex-shrink-0">
-        <button onclick="window.openEditProfile()" class="p-2 bg-white/10 active:bg-white/30 rounded-full" title="プロフィール編集"><span class="material-icons text-white text-sm">manage_accounts</span></button>
+        <button onclick="window.openMyProfile()" class="p-2 bg-white/10 active:bg-white/30 rounded-full" title="あなたの登録" aria-label="あなたの登録"><span class="material-icons text-white text-sm">manage_accounts</span></button>
         <button onclick="window.signOut()" class="p-2 bg-white/10 active:bg-white/30 rounded-full" title="サインアウト"><span class="material-icons text-white text-sm">logout</span></button>
         <button onclick="window.toggleMenu()" class="p-2 bg-white/10 active:bg-white/30 rounded-full" title="メニュー"><span class="material-icons text-white">settings</span></button>
       </div>
@@ -2269,7 +2272,6 @@
         }
         const e = new Error(json.error);
         e.serverError = true;          // サーバーが中身を見て断った（通信の失敗ではない）
-        e.pending = json.pending === true;   // v88.19: 所属の申請を受け付けた（registerProfile）
         e.transient = !!json.transient;
         if (e.transient) { e.kind = 'busy'; e.retryable = true; }   // v88.16: 混雑など、少し待てば通るもの
         throw e;
@@ -2338,7 +2340,7 @@
     }
 
     // ============================================================
-    // v88.16: 待ちのハチ（共通の部品 mitsubachi.js の写し＝_共通\ミツバチ が正。v88.18 から 0.4.1＝動きは出るたびに4つから1つ・8 の字 50・花の蜜 20・はちみつ運び 20・お昼寝 10％）
+    // v88.16: 待ちのハチ（共通の部品 mitsubachi.js の写し＝_共通\ミツバチ が正。v88.23 から 0.5.1＝動きは出るたびに9つから1つ・割合は部品の README）
     //   決まり（PO 2026-11-24〜12-03）: 0.3 秒までの待ちには何も出さない／0.3 秒を超えたら字の横にハチ（置き場の真ん中）／
     //   8 秒で「時間がかかっています」／読むだけの操作は 30 秒で待つのをやめて、困り顔・理由・「もう一度」（callGAS が打ち切る）。
     //   出さない所: 録音中・カメラ中・押した釦の中・自動保存・写真の1枚ずつ（行の中）・人が直す失敗（権限・入力・ログインの期限）・
@@ -3333,7 +3335,7 @@
         : '';
 
       // v75.0(②): Doc 直リンクは本部メンバーのみ（店舗ユーザーは Drive 権限が無いため）
-      const isHqViewer = _isHqMemberUi; // v84.0: 所属で判断（役割では決めない）
+      const canOpenDoc = _isHqMemberUi; // v84.0: 所属で判断（役割では決めない）
 
       document.getElementById('ad-body').innerHTML = `
         <div class="bg-white rounded-lg p-3 border border-slate-200">
@@ -3354,7 +3356,7 @@
           <div class="text-xs font-bold text-slate-500 mb-1">原文データ（${d.originalRows ? d.originalRows.length : 0}件 · タップで個別報告書を表示）</div>
           ${originalHtml}
         </div>
-        ${(d.docUrl && isHqViewer) ? `<div><a href="${esc(d.docUrl)}" target="_blank" rel="noopener" class="text-xs text-blue-600 underline inline-flex items-center gap-1"><span class="material-icons text-xs">open_in_new</span>Google Doc で開く</a></div>` : ''}
+        ${(d.docUrl && canOpenDoc) ? `<div><a href="${esc(d.docUrl)}" target="_blank" rel="noopener" class="text-xs text-blue-600 underline inline-flex items-center gap-1"><span class="material-icons text-xs">open_in_new</span>Google Doc で開く</a></div>` : ''}
       `;
 
       if (editing) {
@@ -3468,7 +3470,7 @@
       // v87.0: 名前は _currentUserName に持ち、表示には役割の呼び名を添えるだけにする
       //   （以前は表示の文字をプロフィール編集が名前として保存し、「(一般)」が積み重なっていた）
       _currentUserName = user.name || '';
-      _isStoreAccountUi = !!user.isStoreAccount;
+      _myProfile = user;                       // v88.23: 「あなたの登録」に見せる
       document.getElementById('user-name').innerText = _currentUserName + " (" + (user.roleLabel || user.role || '') + ")";
       document.getElementById('account-name').innerText = user.account;
       // HQ_ADMIN または ADMIN の場合に「本部配信」ボタンを表示
@@ -3484,10 +3486,14 @@
         ? !!user.isHqMember
         : (_currentUserShop === '本部');
       _isHqMemberUi = isHqMember; // v80.1: 画面の案内を出し分けるために覚えておく
+      // v88.23: 「本部（見るだけ）」の方。店舗から届いた報告の入口だけを出し、配信・巡回・作る・管理は出さない（窓口も断る）
+      const hqReadOnly = !isHqMember && !!user.isHqViewer;
+      _isHqViewOnlyUi = hqReadOnly;
+      const readsHq = isHqMember || hqReadOnly;
       const hqMeetBtn = document.getElementById('btn-hq-meetings');
-      if (hqMeetBtn) hqMeetBtn.classList.toggle('hidden', !isHqMember);
+      if (hqMeetBtn) hqMeetBtn.classList.toggle('hidden', !readsHq);
       const hqDivider = document.getElementById('hq-section-divider');
-      if (hqDivider) hqDivider.classList.toggle('hidden', !isHqMember);
+      if (hqDivider) hqDivider.classList.toggle('hidden', !readsHq);
       // v81.2: 巡回の送信と、その日のまとめ作成は本部（SV）が使うもの。
       //   店舗の方の画面には出さない（押す場面が無いものは並べない）
       ['btn-submit-patrol', 'menu-patrol-section', 'menu-patrol-agg'].forEach(function (id) {
@@ -3495,9 +3501,9 @@
         if (el) el.classList.toggle('hidden', !isHqMember);
       });
       const hqMeetMenu = document.getElementById('menu-hq-meetings');
-      if (hqMeetMenu) hqMeetMenu.classList.toggle('hidden', !isHqMember);
+      if (hqMeetMenu) hqMeetMenu.classList.toggle('hidden', !readsHq);
       const hqMenuSection = document.getElementById('menu-hq-section');
-      if (hqMenuSection) hqMenuSection.classList.toggle('hidden', !isHqMember);
+      if (hqMenuSection) hqMenuSection.classList.toggle('hidden', !readsHq);
       // v76.5: 本部所属は店舗内情報共有を使えない。入口自体を出さず、誤って開くことを防ぐ
       //   （従来は開けてしまい、案内だけの画面が全画面で居座っていた）
       // v77.0: ただし検証用アカウント（スクリプトプロパティで登録）は入口を出す
@@ -3509,7 +3515,7 @@
       //   店内共有は店舗のメンバーのための場所で、本部は「店舗から届いた報告」で提出分を見る。
       //   本部の担当者が実際の画面を確かめたいときは、権限を一般に切り替えて所属を店舗にする
       //   （そのために、先に別の方を管理者にしておく必要がある）。
-      const isStoreUser = _canStoreShare && !isHqMember &&
+      const isStoreUser = _canStoreShare && !readsHq &&
                           !!_currentUserShop && _currentUserShop !== '本部';
       _isStoreUserUi = isStoreUser;
       // v78.0: 店舗内情報共有への入口は画面上部のタブ（v80.1 でここに一本化）
@@ -3536,9 +3542,13 @@
       if (reportCard) reportCard.classList.toggle('hidden', !_canReportToHqUi);
       const blocked = document.getElementById('hq-report-blocked');
       if (blocked) blocked.classList.toggle('hidden', _canReportToHqUi);
+      const blockedTitle = document.getElementById('hq-report-blocked-title');
+      if (blockedTitle) blockedTitle.textContent = hqReadOnly ? '全店の報告を見ることができます' : '本部への報告は店長が行います';
       const blockedText = document.getElementById('hq-report-blocked-text');
       if (blockedText) {
-        blockedText.innerHTML = isStoreUser
+        blockedText.innerHTML = hqReadOnly
+          ? '下の「<b>店舗から届いた報告を見る</b>」から開けます。報告を送る・配信するなどの操作は出ません（見るだけの登録です）。'
+          : isStoreUser
           ? '気づいたこと・相談したいことは、画面上の「<b>店内で共有</b>」で記録してください。' +
             '店長がまとめて本部へ届けます。天気と本部からのお知らせはこの画面で確認できます。'
           : 'このアカウントでは、本部への報告と店内共有は使えません。天気・本部からのお知らせ・みんなのナレッジはご覧いただけます。';
@@ -3552,7 +3562,7 @@
       });
 
       // v85.0: 本部の方には、いま出ている本部からの通知をホームに出す
-      if (isHqMember) window.loadHqActiveAlerts();
+      if (readsHq) window.loadHqActiveAlerts();
       else { const box = document.getElementById('hq-active-alerts'); if (box) box.classList.add('hidden'); }
       // v73.2: メニューボタンは全ユーザーに表示（一般ユーザーがマイレポート/天気等に到達できるよう開放）
       const menuBtn = document.getElementById('btn-admin-menu');
@@ -3652,7 +3662,7 @@
           '<div class="flex items-center justify-between gap-2 mb-2">' +
           '<div class="text-xs font-bold text-indigo-800 flex items-center gap-1">' +
           '<span class="material-icons text-sm">campaign</span>いま出ている本部からの通知（' + items.length + '件）</div>' +
-          '<button onclick="window.showHQAdmin()" class="text-[11px] font-bold text-indigo-700 px-2 py-1 rounded border border-indigo-200 bg-indigo-50">管理 ›</button>' +
+          (_isHqMemberUi ? '<button onclick="window.showHQAdmin()" class="text-[11px] font-bold text-indigo-700 px-2 py-1 rounded border border-indigo-200 bg-indigo-50">管理 ›</button>' : '') +
           '</div>' +
           items.map(function (a) {
             return '<div class="py-1.5 border-t border-slate-100 first:border-t-0">' +
@@ -3704,7 +3714,7 @@
           const sorted = [...(myData.alerts || [])]
             .filter(a => !(a.isHQ && completed.has(a.id)))
             // v85.0: 本部の方には専用の枠（いま出ている本部からの通知）で出すので、ここでは重ねない
-            .filter(a => !(a.isHQ && _isHqMemberUi))
+            .filter(a => !(a.isHQ && (_isHqMemberUi || _isHqViewOnlyUi)))
             .sort((a, b) => (levelOrder[a.level] ?? 9) - (levelOrder[b.level] ?? 9));
 
           if (sorted.length > 0) {
@@ -4040,7 +4050,6 @@
       } catch (_) { return null; }
     }
     function forgetHissuruBack_() { try { sessionStorage.removeItem(HISSURU_BACK_KEY); } catch (_) {} }
-    let hissuruFirstReg_ = false;   // 最初の登録の画面を開いた（プロフィール編集では戻さない）
     /** 覚えた戻り先があれば、印を消してヒッスルへ移る（移るなら true）。古い・形の違う印は消すだけ */
     function goBackToHissuru_() {
       const b = peekHissuruBack_();
@@ -4050,19 +4059,15 @@
       return true;
     }
 
-    /** プロフィールを受け取ったら画面へ（未登録なら初回登録へ） */
+    /** プロフィールを受け取ったら画面へ（名簿に無い人は「登録をお願いする」の画面へ） */
     async function enterAppWithProfile_(user) {
       if (!user) throw new Error('プロフィール取得失敗');
       if (user.error && user.registered !== false) throw new Error(user.error);
-      // v88.19: ヒッスルから来た人は、登録が済んでいれば（所属の申請中も）ヒッスルの元の画面へ戻す
+      // v88.19: ヒッスルから来た人は、登録が済んでいれば（お願いを受け付けた後も）ヒッスルの元の画面へ戻す
       if ((user.registered !== false || user.pending) && goBackToHissuru_()) return;
       if (user.registered === false) {
-        hissuruFirstReg_ = true;
         document.getElementById('screen-login').classList.add('hidden');
-        document.getElementById('register-title').textContent = 'はじめに設定してください';
-        // v87.0: 本部のドメインでなければ店舗のアカウントとして名前欄を店舗名にする（サーバーでも同じく揃える）
-        _isStoreAccountUi = !/@jaz-acoop\.co\.jp$/i.test(String(user.email || ''));
-        await window.openRegisterScreen();
+        showRegister_(user.email, user.pending ? 'asked' : 'ask');
         return;
       }
       window.initApp(user);
@@ -4160,87 +4165,151 @@
       }
     }
 
-    // 登録画面を開く共通ヘルパー（店舗リストをGASから取得してドロップダウンを構築）
-    /** v87.0: 店舗のアカウントは名前欄を店舗名にして入力できないようにする（名前はサーバーが店舗名に揃える） */
-    function applyStoreAccountNameField_() {
-      const nameEl = document.getElementById('register-name');
-      const sel = document.getElementById('register-shop');
-      document.getElementById('register-name-store-note').classList.toggle('hidden', !_isStoreAccountUi);
-      nameEl.readOnly = _isStoreAccountUi;
-      nameEl.classList.toggle('bg-slate-100', _isStoreAccountUi);
-      if (_isStoreAccountUi) nameEl.value = sel.value || '';
+    // ============================================================
+    // v88.23: 名簿に無い人の画面（登録をお願いする）と、名簿にいる人の「あなたの登録」（見るだけ）
+    //   名前・所属を書くのは管理者だけ（名簿で）。画面には入力を置かない（PO 2026-12-26）。
+    //   お願いは窓口が名簿に1行だけ書く（何度押しても1行のまま）ので、通信の失敗のあとに押し直してよい
+    // ============================================================
+    const REG_VIEW_ = {
+      ask:    { title: '名簿に、まだ登録がありません', icon: 'person',        button: '登録をお願いする',
+                note: '入力はありません。押すだけです。' },
+      asked:  { title: '登録を待っています',           icon: 'hourglass_top', button: 'お願いを送りました',
+                note: '登録が済むと、次に開いたときから使えます。' }
+    };
+    let regState_ = '';       // 'ask' ／ 'sending' ／ 'asked'
+    let regChecking_ = false; // 裏で登録が済んだかを確かめている
+    let regCheckedAt_ = 0;
+
+    function showRegister_(email, state) {
+      document.getElementById('register-account').textContent = String(email || '');
+      paintRegister_(state, '');
+      document.getElementById('screen-register').classList.remove('hidden');
     }
 
-    window.openRegisterScreen = async function (currentShop = '') {
-      const sel = document.getElementById('register-shop');
-      sel.onchange = applyStoreAccountNameField_;
-      sel.innerHTML = '<option value="">読み込み中...</option>';
-      document.getElementById('screen-register').classList.remove('hidden');
-      try {
-        const shops = await callGAS('getShopList');
-        sel.innerHTML = '';
-        (Array.isArray(shops) ? shops : ['本部']).forEach(s => {
-          const opt = document.createElement('option');
-          opt.value = s;
-          opt.textContent = s;
-          if (s === currentShop) opt.selected = true;
-          sel.appendChild(opt);
-        });
-        // currentShop が一覧になければ先頭を選択
-        if (currentShop && !sel.value) sel.value = shops[0] || '';
-      } catch (e) {
-        sel.innerHTML = '<option value="本部">本部</option>';
+    /** state: ask（押せる）・sending（送っています）・asked（済み）。err があれば、釦のすぐ下に理由を出す */
+    function paintRegister_(state, err) {
+      regState_ = state;
+      const v = REG_VIEW_[state === 'asked' ? 'asked' : 'ask'];
+      const btn = document.getElementById('register-ask');
+      const note = document.getElementById('register-note');
+      document.getElementById('register-title').textContent = v.title;
+      document.getElementById('register-icon').textContent = v.icon;
+      btn.textContent = '';
+      if (state !== 'ask') {
+        const mark = el_('span', 'material-icons text-lg' + (state === 'sending' ? ' animate-spin' : ''), state === 'sending' ? 'autorenew' : 'check_circle');
+        mark.setAttribute('aria-hidden', 'true');
+        btn.appendChild(mark);
       }
-      applyStoreAccountNameField_();
-    };
+      btn.appendChild(document.createTextNode(state === 'sending' ? '送っています…' : (err ? 'もう一度お願いする' : v.button)));
+      btn.disabled = state !== 'ask';
+      btn.classList.toggle('bg-green-700', state !== 'asked');
+      btn.classList.toggle('text-white', state !== 'asked');
+      btn.classList.toggle('bg-green-50', state === 'asked');
+      btn.classList.toggle('text-green-800', state === 'asked');
+      note.textContent = err || (state === 'sending' ? '' : v.note);
+      note.classList.toggle('text-red-700', !!err);
+      note.classList.toggle('font-bold', !!err);
+      note.classList.toggle('text-slate-700', !err);
+    }
 
-    // 初回登録・プロフィール更新の送信
-    window.submitRegister = async function () {
-      const name  = document.getElementById('register-name').value.trim();
-      const shop  = document.getElementById('register-shop').value;
-      const errEl = document.getElementById('register-error');
-      if (!name || !shop) {
-        errEl.textContent = '氏名と所属を両方選択してください';
-        errEl.classList.remove('hidden');
-        return;
-      }
-      errEl.classList.add('hidden');
-      loadShow_('登録しています…');
+    /** 「登録をお願いする」を押した */
+    window.askRegistration = async function () {
+      if (regState_ !== 'ask') return;             // 二度押し・済んだ後は送らない（窓口も1行のまま）
+      const asker = sessionToken;                  // 待つ間に別のアカウントに替わったら、前の人の返事で画面を変えない
+      paintRegister_('sending', '');
+      const slow = setTimeout(function () {
+        if (regState_ === 'sending') document.getElementById('register-note').textContent = BEE_SLOW_TEXT;
+      }, BEE_SLOW_MS);
+      let giveUp = null;
       try {
-        const result = await callGAS('registerProfile', { name, shop });
-        // v88.19: ヒッスルから来た人は、登録が済んだらヒッスルへ戻す
-        if (result && !result.error && hissuruFirstReg_ && peekHissuruBack_()) {
-          loadShow_('登録しました。ヒッスルに戻ります…');
-          if (goBackToHissuru_()) return;
+        const r = await Promise.race([
+          callGAS('requestRegistration'),
+          new Promise(function (_, rej) { giveUp = setTimeout(function () { rej(netError_('timeout')); }, READ_GIVEUP_MS); })
+        ]);
+        if (sessionToken !== asker) return;
+        if (r && r.registered) { await recheckRegistration_(); return; }   // 待っている間に、管理者が登録を済ませた
+        paintRegister_('asked', '');
+        if (peekHissuruBack_()) {                  // v88.19: ヒッスルから来た人はヒッスルへ戻す（ヒッスルが「申請中」と出す）
+          loadShow_('お願いを送りました。ヒッスルに戻ります…');
+          goBackToHissuru_();
         }
-        loadHide_();
-        if (!result || result.error) throw new Error(result ? result.error : '登録失敗');
-        document.getElementById('screen-register').classList.add('hidden');
-        window.initApp(result);
       } catch (e) {
-        // v88.19: 本部を名乗れるアカウントの最初の登録＝所属の申請を受け付けた。ヒッスルから来た人はヒッスルへ戻す（ヒッスルが「申請中」と出す）
-        if (e && e.pending && hissuruFirstReg_ && peekHissuruBack_()) {
-          loadShow_('申請を受け付けました。ヒッスルに戻ります…');
-          if (goBackToHissuru_()) return;
-        }
-        loadHide_();
-        errEl.textContent = '登録エラー: ' + e.message;
-        errEl.classList.remove('hidden');
+        if (e && e.sessionExpired) { regState_ = ''; return; }              // ログインの画面に戻っている
+        if (sessionToken !== asker) return;
+        paintRegister_('ask', isRetryable_(e) ? retryText_(e) : 'お願いを送れませんでした: ' + (e && e.message || e));
+      } finally {
+        clearTimeout(slow); clearTimeout(giveUp);
       }
     };
 
-    // プロフィール編集画面を開く
-    window.openEditProfile = async function () {
-      hissuruFirstReg_ = false;   // v88.19: プロフィール編集ではヒッスルへ戻さない
-      document.getElementById('register-title').textContent = 'プロフィール編集';
-      document.getElementById('register-name').value = _currentUserName;
-      document.getElementById('register-error').classList.add('hidden');
-      const currentShop = document.getElementById('shop-text').innerText;
-      await window.openRegisterScreen(currentShop);
+    /** 登録が済んだかを確かめ、済んでいればそのまま中へ入る */
+    async function recheckRegistration_() {
+      const asker = sessionToken;
+      const user = await callGAS('getProfile');
+      if (sessionToken !== asker) return;          // 待つ間にログアウトした・別のアカウントに替わった
+      if (user && user.registered === false) { paintRegister_(user.pending ? 'asked' : 'ask', ''); return; }
+      await enterAppWithProfile_(user);
+      document.getElementById('screen-register').classList.add('hidden');
+    }
+    // お願いのあと、アプリに戻ってきたとき（スマホのホーム画面のアプリは開き直しても読み直されない）に、裏で確かめる
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState !== 'visible' || regState_ !== 'asked' || regChecking_ || Date.now() - regCheckedAt_ < 10000) return;
+      if (document.getElementById('screen-register').classList.contains('hidden')) return;
+      regChecking_ = true; regCheckedAt_ = Date.now();
+      recheckRegistration_().catch(function (e) { console.warn('登録が済んだかを確かめられませんでした:', e); })
+        .then(function () { regChecking_ = false; });
+    });
+    window.leaveRegister = function () { leaveAccount_(); };
+
+    /** 使える範囲（実際に出している入口と同じ値から作る） */
+    function profileScope_(p) {
+      if (p.isAdmin) return 'すべて（名簿の管理も）';
+      if (_isHqMemberUi) return '全店の報告・配信';
+      if (_isHqViewOnlyUi) return '全店の報告を見る（見るだけ）';
+      const parts = [];
+      if (_isStoreUserUi) parts.push('自分の店の店内共有');
+      if (_canReportToHqUi) parts.push('本部への報告');
+      return parts.length ? parts.join('・') : '天気・お知らせ・みんなのナレッジ';
+    }
+
+    /** あなたの登録（見るだけ）。通信はしない＝開いたときに受け取った名簿の中身を出す */
+    window.openMyProfile = function () {
+      const p = _myProfile || {};
+      const body = document.getElementById('profile-body');
+      body.textContent = '';
+      const card = el_('div', 'bg-white rounded-2xl border border-slate-200 p-5');
+      const head = el_('div', 'flex items-center gap-3 pb-4');
+      const face = el_('div', 'w-12 h-12 rounded-full bg-green-100 text-green-800 flex items-center justify-center flex-shrink-0');
+      const icon = el_('span', 'material-icons text-2xl', p.isStoreAccount ? 'store' : 'person'); icon.setAttribute('aria-hidden', 'true');
+      face.appendChild(icon);
+      const who = el_('div', 'min-w-0');
+      who.appendChild(el_('div', 'text-xl font-bold text-slate-800 break-words', p.name || '（名前がまだ入っていません）'));
+      who.appendChild(el_('div', 'text-sm text-slate-600 break-all', p.email || ''));
+      head.appendChild(face); head.appendChild(who);
+      card.appendChild(head);
+      const dl = el_('dl', '');
+      [['所属', _currentUserShop || '（まだ決まっていません）'], ['部課', p.dept], ['役職', p.title || (p.isStoreLead ? '店長' : '')],
+        ['使える範囲', profileScope_(p)]].forEach(function (r) {
+        if (!r[1]) return;                          // 名簿に入っていない欄は出さない（店舗のアカウントの部課・役職など）
+        const row = el_('div', 'flex gap-3 py-3 border-t border-slate-200');
+        row.appendChild(el_('dt', 'w-24 flex-shrink-0 text-sm text-slate-600 pt-0.5', r[0]));
+        row.appendChild(el_('dd', 'min-w-0 flex-1 text-base font-bold text-slate-800 break-words', r[1]));
+        dl.appendChild(row);
+      });
+      card.appendChild(dl);
+      body.appendChild(card);
+      body.appendChild(el_('p', 'text-base text-slate-700 mt-4 px-1 leading-relaxed',
+        '違うところがあるときは、' + (p.contact || '管理者') + 'に知らせてください。'));
+      document.getElementById('profile-screen').classList.remove('hidden');
     };
+    window.closeMyProfile = function () { hideOverlay_('profile-screen'); };
 
     window.signOut = function () {
       if (!confirm('サインアウトしますか？')) return;
+      leaveAccount_();
+    };
+    /** この端末から、いまのアカウントを外してログインの画面へ（サインアウト・名簿に無い人の「別のアカウントで」） */
+    function leaveAccount_() {
       // v88.0: この端末の札を捨てるだけ。Google 側の許可は取り消さない
       //   （取り消すと、同じアカウントで使っている他の端末と、同じログイン設定の他のアプリまで入り直しになる）
       clearSession_();
@@ -4249,9 +4318,12 @@
       forgetHelp_();          // v88.20: 画面の中の説明の写し（窓口から受け取った本文）も捨てる
       // おせち受注: この端末に残した作りかけ（氏名などを含む）・おせちの札・開き直しの印を消す（先に作りかけを残さずに閉じる）
       forgetOsechiOnDevice_();
+      regState_ = '';
+      closeOtherOverlays_(null);   // v88.23: 開いたままの画面（あなたの登録など）を、次の人のログインの上に残さない
+      document.getElementById('screen-register').classList.add('hidden');
       document.getElementById('screen-home').classList.add('hidden');
       document.getElementById('screen-login').classList.remove('hidden');
-    };
+    }
 
     // ---- おせち受注: 端末に残したものの後片付け（サインアウト・別のアカウント・ログイン切れ・起動のたび） ----
     /**
@@ -4662,6 +4734,7 @@
       help:       { screen: 'help-screen',        open: function () { window.showHelp(); },             ok: function () { return true; } },
       myreports:  { screen: 'sub-screen',         open: function () { window.openMyReports(); },        ok: function () { return true; } },
       shop:       { screen: 'shop-select-screen', open: function () { window.setMyShop(); },            ok: function () { return true; } },
+      profile:    { screen: 'profile-screen',     open: function () { window.openMyProfile(); },        ok: function () { return true; } },
       hqadmin:    { screen: 'hq-admin-screen',    open: function () { window.showHQAdmin(); },          ok: function () { return shown_('btn-hq-admin'); } }
     };
     window.SMARECO_GUIDE_GO = Object.freeze(Object.keys(GUIDE_GO_).reduce(function (o, k) { o[k] = GUIDE_GO_[k].screen; return o; }, {}));   // 試験が「飛べない釦 0」を数える
@@ -5946,8 +6019,8 @@
       const aggregated = _myAggregated;
       // v75.0(①②): まとめレポートはサーバー側で権限フィルタ済み。
       //   本部メンバー＝全まとめ／それ以外＝自分が作成した巡回まとめ＋自店舗宛に共有された巡回まとめのみ
-      const isHqViewer = _isHqMemberUi; // v84.0: 所属で判断（役割では決めない）
-      const aggExplain = isHqViewer
+      const readsAllShops = _isHqMemberUi || _isHqViewOnlyUi;   // v84.0: 所属で判断（役割では決めない）・v88.23: 見るだけの方も全店のまとめを読む
+      const aggExplain = readsAllShops
         ? '・<b>まとめレポート</b>（巡回まとめ/速報/朝刊）＝下の「まとめレポート」一覧。複数の報告を1つに集約したものです。'
         : '・<b>巡回まとめ・受信レポート</b>＝自分が作成した巡回まとめと、本部から自店舗宛に共有された巡回レポートが表示されます。';
       const explainer = `
@@ -5968,8 +6041,8 @@
             <input id="my-f-day" type="date" class="mt-1 h-10 border border-slate-300 rounded-lg px-2 text-sm bg-white font-normal text-slate-700"></label>
           <button type="button" id="my-f-clear" class="hidden h-10 px-3 text-xs font-bold text-slate-600 border border-slate-300 rounded-lg bg-white">絞り込みを外す</button>
         </div>`;
-      const aggTitle = isHqViewer ? 'まとめレポート' : '巡回まとめ・受信レポート';
-      const aggEmpty = isHqViewer ? '今月のまとめはまだありません' : '巡回まとめ・共有されたレポートはありません';
+      const aggTitle = readsAllShops ? 'まとめレポート' : '巡回まとめ・受信レポート';
+      const aggEmpty = readsAllShops ? '今月のまとめはまだありません' : '巡回まとめ・共有されたレポートはありません';
       body.innerHTML = explainer + `
         <div class="px-1 pt-1 pb-1 text-xs font-bold text-slate-600 flex items-center gap-1">
           <span class="material-icons text-sm text-green-600">edit_note</span><span id="my-rpt-title">自分の報告</span>
@@ -6069,14 +6142,14 @@
     // 集計レポート 行レンダラ（showReportsList / openMyReports 共用）
     window.renderAggregatedRows_ = function (list) {
       // v75.0(②): Doc 直リンクは本部メンバーのみ（店舗ユーザーは Drive 権限が無く開けないため。閲覧は「詳細」で完結）
-      const isHqViewer = _isHqMemberUi; // v84.0: 所属で判断（役割では決めない）
+      const canOpenDoc = _isHqMemberUi; // v84.0: 所属で判断（役割では決めない）
       return list.map(function (i) {
         const safeId   = window.escapeHtmlV73(i.id   || '');
         const safeName = window.escapeHtmlV73(i.name || '');
         const safeDate = window.escapeHtmlV73(i.date || '');
         const safeUrl  = window.escapeHtmlV73(i.url  || '');
         const sharedBadge = i.shared ? '<span class="text-[10px] font-bold text-indigo-600 bg-indigo-50 border border-indigo-200 rounded px-1 ml-1">📨 本部から共有</span>' : '';
-        const docLink = isHqViewer ? `<a href="${safeUrl}" target="_blank" class="text-xs text-slate-500 px-3 py-1.5 rounded border border-slate-200 bg-slate-50 text-center">Doc</a>` : '';
+        const docLink = canOpenDoc ? `<a href="${safeUrl}" target="_blank" class="text-xs text-slate-500 px-3 py-1.5 rounded border border-slate-200 bg-slate-50 text-center">Doc</a>` : '';
         return `
           <div class="p-3 border-b bg-white">
             <div class="flex justify-between items-start gap-2">
@@ -6459,7 +6532,7 @@
     // ============================================================
     const NAV_SCREENS_ = ['sub-screen', 'map-screen', 'dash-screen', 'hq-admin-screen', 'help-screen', 'manual-screen',
       'shop-select-screen', 'instore-screen', 'hq-meetings-screen', 'knowledge-screen', 'users-screen',
-      'store-meeting-modal', 'aggregated-detail-modal', 'report-detail-modal'];
+      'store-meeting-modal', 'aggregated-detail-modal', 'report-detail-modal', 'profile-screen'];
     function addScreenNav_() {
       NAV_SCREENS_.forEach(function (id) {
         const scr = document.getElementById(id);
@@ -6535,8 +6608,9 @@
     let _isEditingMeeting = false;
     let _currentUserShop = '';     // ログイン中ユーザーの所属店舗（本部判定・表示用）
     let _currentUserName = '';     // v87.0: ログイン中ユーザーの名前（ヘッダの表示とは別に持つ）
-    let _isStoreAccountUi = false; // v87.0: 店舗のアカウントか（名前は店舗名で固定。サーバーが決める）
+    let _myProfile = null;         // v88.23: 開いたときに受け取った名簿の中身（「あなたの登録」に見せる）
     let _isHqMemberUi = false;     // v80.1: 本部の人か（案内の文言を出し分けるだけに使う）
+    let _isHqViewOnlyUi = false;   // v88.23: 「本部（見るだけ）」の方か（出し分けだけ。できるかどうかは窓口が決める）
     let _isAdminUi = false;        // v81.0: 権限を扱える人か（画面の出し分けに使う）
     let _canReportToHqUi = true;   // v85.0: 本部へ報告を送れるか（本部の方と店長だけ）
     let _pendingRequestId = null;  // v88.0: いま送ろうとしている記録の送信番号（送れるか、捨てるまで同じ番号を使う）
@@ -6688,7 +6762,7 @@
                              'instore-screen', 'hq-meetings-screen', 'knowledge-screen',
                              'users-screen', 'osechi-screen'];
     const OVERLAY_MODALS = ['report-detail-modal', 'aggregated-detail-modal', 'hq-edit-modal',
-                            'patrol-share-modal', 'store-meeting-modal', 'store-print-modal',
+                            'patrol-share-modal', 'store-meeting-modal', 'store-print-modal', 'profile-screen',
                             'photo-viewer-modal', 'osechi-sub', 'osechi-dialog'];
 
     // ============================================================
@@ -6715,7 +6789,7 @@
       'instore-screen': 1, 'hq-meetings-screen': 1, 'knowledge-screen': 1, 'users-screen': 1,
       'osechi-screen': 1, 'osechi-sub': 2,
       'store-meeting-modal': 2, 'aggregated-detail-modal': 2, 'hq-edit-modal': 2,
-      'report-detail-modal': 3,
+      'report-detail-modal': 3, 'profile-screen': 4,
       'store-print-modal': 4, 'patrol-share-modal': 4, 'osechi-dialog': 4,
       'photo-viewer-modal': 5
     };
@@ -6738,7 +6812,7 @@
       openKnowledge: 'knowledge-screen', openUsers: 'users-screen',
       openStoreMeeting: 'store-meeting-modal', openAggregatedDetail: 'aggregated-detail-modal',
       openEditHQAlert: 'hq-edit-modal', openReportDetail: 'report-detail-modal',
-      openStorePrintModal: 'store-print-modal', runPatrolAggregation: 'patrol-share-modal',
+      openStorePrintModal: 'store-print-modal', runPatrolAggregation: 'patrol-share-modal', openMyProfile: 'profile-screen',
       openPhotoViewer: 'photo-viewer-modal', openOsechi: 'osechi-screen'
     };
     const OVERLAY_CLOSERS = {
@@ -6749,18 +6823,18 @@
       closeUsers: 'users-screen',
       closeStoreMeeting: 'store-meeting-modal',
       closeAggregatedDetail: 'aggregated-detail-modal', closeReportDetail: 'report-detail-modal',
-      closeStorePrintModal: 'store-print-modal', closePatrolShareModal: 'patrol-share-modal',
+      closeStorePrintModal: 'store-print-modal', closePatrolShareModal: 'patrol-share-modal', closeMyProfile: 'profile-screen',
       closePhotoViewer: 'photo-viewer-modal', closeOsechi: 'osechi-screen'
     };
 
     // v76.2: 画面に表示するバージョン。リリースのたびにここを上げる
-    const APP_VERSION = 'v88.22';
+    const APP_VERSION = 'v88.23';
 
     // v79.1: このフロントが正しく動くために必要なサーバー（GAS）の最低版数。
     //   サーバー側に関数を足したら、その版数をここに書く。古ければ画面で警告する。
     //   GAS は人が貼り替えて手動でデプロイする層で、version を画面で確かめられないと
     //   「貼ったつもりで貼れていない」に症状が出るまで気づけないため。
-    const REQUIRED_GAS_VERSION = 'v88.13';   // v88.22: saveReport・deleteReport・restoreReport・getMyReports・flushReportDoc
+    const REQUIRED_GAS_VERSION = 'v88.15';   // v88.23: requestRegistration・getProfile の isHqViewer／dept／title／contact
     let _gasVersion = '';
 
     /** 'v79.1' → 79001 のように比べられる数にする（文字列比較だと v79.10 < v79.9 になる） */
@@ -7688,6 +7762,8 @@
       const leads = d.users.filter(function (u) { return u.isStoreLead; }).length;
       label.textContent = '本部の管理者 ' + d.adminCount + ' / ' + d.adminMax + ' 名' +
         (leads ? '　店長 ' + leads + ' 名' : '') + '　（全 ' + d.users.length + ' 名）';
+      const asks = d.users.filter(function (u) { return u.waiting; }).length;
+      if (asks) label.textContent = '登録のお願い ' + asks + ' 名　' + label.textContent;   // v88.23: 先に見る物を先頭に
 
       // v88.0: 区分と所属の絞り込み。所属の選択肢は一覧にいる人の所属から作る（選んでいたものは残す）
       const kind = document.getElementById('users-kind').value;
@@ -7726,7 +7802,12 @@
         //   上限（10名）と「最後の1名」は本部所属にだけかかる
         const hasRole = u.isAdmin || u.isStoreLead;
         let btn;
-        if (hasRole) {
+        if (u.waiting) {
+          btn = '<div class="flex-1 text-sm text-slate-700 leading-relaxed">' + esc(u.ask || '登録のお願い') +
+            '<br>名簿に「氏名」（B 列）と「所属」（E 列）を入れると、使えるようになります。</div>';
+        } else if (u.isHqView) {
+          btn = '<div class="flex-1 text-sm text-slate-600">全店の報告を見るだけの方です（役割は付けられません）</div>';
+        } else if (hasRole) {
           btn = (u.isAdmin && atMin)
             ? '<button disabled class="flex-1 py-2.5 rounded-lg bg-slate-100 text-slate-400 text-xs font-bold">解除できません（最後の1名）</button>'
             : '<button onclick="window.toggleUserRole(\'' + esc(u.email) + '\', false)" ' +
@@ -7762,7 +7843,7 @@
         '<b>店長</b>（店舗に所属し、同じ役割を持つ方）… 人数の制限はありません。' +
         '自店の店内共有と天気を使えますが、<b>他店の内容や本部の機能は扱えません</b>。<br>' +
         '本部配信・全店の報告・ナレッジ公開は、<b>本部に所属していれば役割によらず使えます</b>。<br>' +
-        '権限を付けられるのは本部のアカウントだけです。所属は「プロフィール編集」から変わります。</div>' +
+        '権限を付けられるのは本部のアカウントだけです。名前と所属は、名簿（スプレッドシート）で直します。</div>' +
         (list.length
           ? cards
           : '<div class="p-8 text-center text-slate-400 text-sm">当てはまる利用者がいません</div>');
@@ -7770,6 +7851,8 @@
 
     /** v88.0: 区分（画面の表示と絞り込みで同じ見分け方を使う） */
     function userKind_(u) {
+      if (u.waiting) return 'ask';         // v88.23: 所属がまだ決まっていない（登録のお願いが来ている）
+      if (u.isHqView) return 'hqview';
       if (u.isAdmin) return 'admin';
       if (u.isHqShop) return 'hq';
       if (u.isStoreLead) return 'lead';
@@ -7777,6 +7860,8 @@
       return 'member';
     }
     const USER_KIND_LABEL_ = {
+      ask   : { label: '登録のお願い',   cls: 'text-red-700 bg-red-50 border-red-200' },
+      hqview: { label: '本部（見るだけ）', cls: 'text-slate-700 bg-slate-50 border-slate-300' },
       admin : { label: '本部の管理者',   cls: 'text-indigo-700 bg-indigo-50 border-indigo-200' },
       hq    : { label: '本部',           cls: 'text-slate-700 bg-slate-50 border-slate-300' },
       lead  : { label: '店長',           cls: 'text-teal-700 bg-teal-50 border-teal-200' },
@@ -8091,6 +8176,9 @@
       // v80.1: 日付は空（＝すべて）で開く。今日を既定にすると、
       //   前の日に提出された報告が見えず「届いていない」と受け取られるため
       document.getElementById('hq-meetings-screen').classList.remove('hidden');
+      // v88.23: 見るだけの方には、作る釦と「ナレッジへ出す」の字を出さない
+      document.getElementById('hqm-foot').classList.toggle('hidden', !_isHqMemberUi);
+      document.getElementById('hqm-lead').textContent = _isHqMemberUi ? '確認して、ナレッジへ出す（本部）' : '店が提出した資料を見る';
       window.loadHqMeetings();
     };
 
@@ -8116,7 +8204,8 @@
       const esc = window.escapeHtmlV73;
       if (!h || !h.exists) {
         return '<div class="bg-white rounded-xl border border-slate-200 p-4 text-xs text-slate-500">' +
-          'この日のハイライトはまだ作成されていません。下の「全店ハイライトを作成」を押すと、提出された報告をまとめて表示します。' +
+          'この日のハイライトはまだ作成されていません。' +
+          (_isHqMemberUi ? '下の「全店ハイライトを作成」を押すと、提出された報告をまとめて表示します。' : '') +
           '（提出済み: ' + ((h && h.submittedCount) || 0) + '店）</div>';
       }
       const r = h.result || {};
@@ -8171,7 +8260,7 @@
           const knowledgeMark = x.knowledge
             ? '<span class="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">★ ナレッジ公開中</span>'
             : '<span class="text-[10px] font-bold text-slate-500 bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5">未公開</span>';
-          const knowledgeBtn = x.knowledge
+          const knowledgeBtn = !_isHqMemberUi ? '' : x.knowledge   // v88.23: 出す・やめるのは本部の方だけ（見るだけの方には釦を出さない）
             ? '<button onclick="window.toggleKnowledgeFromList(\'' + esc(x.docId) + '\', false)" class="btn-press text-xs font-bold px-3 py-2 rounded-lg border border-amber-300 bg-white text-amber-700">公開をやめる</button>'
             : '<button onclick="window.toggleKnowledgeFromList(\'' + esc(x.docId) + '\', true)" class="btn-press text-xs font-bold px-3 py-2 rounded-lg bg-amber-600 text-white">★ ナレッジに出す</button>';
           return '<div class="bg-white rounded-xl border border-slate-200 p-3">' +
@@ -8194,10 +8283,12 @@
             '</div>';
 
         body.innerHTML =
-          '<div class="bg-indigo-50 border border-indigo-200 rounded-xl p-3 text-[11px] text-indigo-900 leading-relaxed">' +
-          '<b>この画面は本部の作業用です。</b>店舗が提出した資料を確認し、' +
-          '「他店の参考になる」と思ったものを<b>ナレッジに出す</b>と、全店から読めるようになります。' +
-          '<br>公開したものは、ホームの「みんなのナレッジ」に並びます。</div>' +
+          (_isHqMemberUi
+            ? '<div class="bg-indigo-50 border border-indigo-200 rounded-xl p-3 text-[11px] text-indigo-900 leading-relaxed">' +
+              '<b>この画面は本部の作業用です。</b>店舗が提出した資料を確認し、' +
+              '「他店の参考になる」と思ったものを<b>ナレッジに出す</b>と、全店から読めるようになります。' +
+              '<br>公開したものは、ホームの「みんなのナレッジ」に並びます。</div>'
+            : '') +
           highlightsHtml_(results[1]) +
           '<div class="text-xs font-bold text-slate-500 pt-3 pb-1">提出された報告（' + list.length + '）' +
           (dateKey ? '　※ ' + esc(document.getElementById('hqm-date').value) + ' のみ' : '　※ すべての日付') + '</div>' + rows;

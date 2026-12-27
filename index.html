@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<!-- スマレコ (SmartRecord) 起動ローダー v1.6
+<!-- スマレコ (SmartRecord) 起動ローダー v1.7
+     v1.7（2026-12-26・v88.23）: 待ちのハチを部品 0.5.1 に・ホームのアイコン（home/）を足した。台本は変えていない。
      v1.6（2026-12-16・v88.19）: ヒッスルの「スマレコで登録する」から来た印（?back=hissuru と plan＝計画の単品の印 か mode=viewer）を本体へ引き継ぐ（形の合う物だけ）。
      v1.5（2026-12-08・v88.18）: 読み込んでよい先（CSP）を付けた。待ちのハチは部品 0.4.1（12-09）。台本はこのページの1本（中身の印＝sha256）と同じ場所の部品だけ・通信は同じ場所だけ。
        下の台本を1文字でも変えたら、CSP の sha256 を作り直す（node tests/csp_hash.js --write）。改行はブラウザが LF にそろえてから数える＝LF で数えた値。
@@ -25,6 +26,12 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Smart Record</title>
+  <!-- home-icon -->
+  <link rel="icon" href="home/tab.svg?v=c77f387f" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="home/icon-180.png?v=c77f387f">
+  <link rel="manifest" href="home/manifest.webmanifest?v=c77f387f">
+  <meta name="apple-mobile-web-app-title" content="スマレコ">
+  <!-- /home-icon -->
   <script>
     // 本体は app.html。毎回タイムスタンプを付けることで、端末に古い版が残っていても
     // 必ず最新が読み込まれる（このローダー自体はキャッシュ禁止）。
@@ -83,10 +90,9 @@
     })();
   </script>
   <!-- v1.4: favicon は無し（/favicon.ico の 404 を出さない） -->
-  <link rel="icon" href="data:,">
   <!-- v1.4: 待ちのハチ（共通の部品 _共通\ミツバチ の写し・make_copies.py が入れる・手で直さない） -->
-  <link rel="stylesheet" href="mitsubachi.css?v=0.4.1">
-  <script src="mitsubachi.js?v=0.4.1" defer></script>
+  <link rel="stylesheet" href="mitsubachi.css?v=0.5.1">
+  <script src="mitsubachi.js?v=0.5.1" defer></script>
   <style>
     :root {
       --mb-surface: #ffffff; --mb-ink: #1e293b; --mb-muted: #475569; --mb-line: #cbd5e1;
